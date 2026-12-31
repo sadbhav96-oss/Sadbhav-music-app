@@ -7,6 +7,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 import '../models/song.dart';
 import '../services/library_store.dart';
 import '../theme.dart';
+import 'audio_studio_screen.dart';
 import 'now_playing_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -369,6 +370,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     fontWeight: FontWeight.bold, color: AppColors.textPrimary),
               ),
         actions: [
+          IconButton(
+            tooltip: 'Advanced Audio Studio',
+            icon: const Icon(Icons.graphic_eq_rounded, color: AppColors.accent),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AudioStudioScreen()),
+              );
+            },
+          ),
           IconButton(
             tooltip: _isSearching ? 'Close search' : 'Search',
             onPressed: () {

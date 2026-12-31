@@ -15,7 +15,7 @@ jobs:
 
       - name: Organize project files
         run: |
-          mkdir -p lib/models lib/screens lib/services
+          mkdir -p lib/models lib/screens lib/services assets
           [ -f main.dart ] && mv main.dart lib/main.dart || true
           [ -f theme.dart ] && mv theme.dart lib/theme.dart || true
           [ -f song.dart ] && mv song.dart lib/models/song.dart || true
@@ -23,6 +23,8 @@ jobs:
           [ -f lrc_parser.dart ] && mv lrc_parser.dart lib/services/lrc_parser.dart || true
           [ -f home_screen.dart ] && mv home_screen.dart lib/screens/home_screen.dart || true
           [ -f now_playing_screen.dart ] && mv now_playing_screen.dart lib/screens/now_playing_screen.dart || true
+          [ -f audio_studio_screen.dart ] && mv audio_studio_screen.dart lib/screens/audio_studio_screen.dart || true
+          [ -f studio.html ] && mv studio.html assets/studio.html || true
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
