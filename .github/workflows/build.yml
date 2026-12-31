@@ -15,7 +15,7 @@ jobs:
 
       - name: Organize project files
         run: |
-          mkdir -p lib/models lib/screens lib/services assets
+          mkdir -p lib/models lib/screens lib/services assets android_overlay
           [ -f main.dart ] && mv main.dart lib/main.dart || true
           [ -f theme.dart ] && mv theme.dart lib/theme.dart || true
           [ -f song.dart ] && mv song.dart lib/models/song.dart || true
@@ -25,6 +25,9 @@ jobs:
           [ -f now_playing_screen.dart ] && mv now_playing_screen.dart lib/screens/now_playing_screen.dart || true
           [ -f audio_studio_screen.dart ] && mv audio_studio_screen.dart lib/screens/audio_studio_screen.dart || true
           [ -f studio.html ] && mv studio.html assets/studio.html || true
+          [ -f AndroidManifest.xml ] && mv AndroidManifest.xml android_overlay/AndroidManifest.xml || true
+          [ -f MainActivity.kt ] && mv MainActivity.kt android_overlay/MainActivity.kt || true
+          [ -f app_icon.png ] && mv app_icon.png android_overlay/app_icon.png || true
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
