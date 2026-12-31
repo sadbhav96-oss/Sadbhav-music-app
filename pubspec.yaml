@@ -1,0 +1,24 @@
+name: purple_player
+description: Sadbhav music - Ad-free Black + Purple offline music player.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  just_audio: ^0.10.2
+  just_audio_background: ^0.0.1-beta.17
+  file_picker: ^10.3.10
+  shared_preferences: ^2.3.2
+  path_provider: ^2.1.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
