@@ -343,17 +343,19 @@ class MainActivity : AudioServiceActivity() {
         builder
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(currentTitle)
-            .setContentText(currentArtist)
+            .setContentText(if (isPlaying) "Playing • $currentArtist" else "Paused • $currentArtist")
             .setSubText("Sadbhav music")
+            .setCategory(Notification.CATEGORY_SERVICE)
             .setContentIntent(contentPending)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(isPlaying)
+            .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .addAction(
                 Notification.Action.Builder(
                     android.R.drawable.ic_media_previous,
-                    "Previous",
+                    "Prev",
                     makeActionPendingIntent(actPrev, 901)
                 ).build()
             )
@@ -370,18 +372,6 @@ class MainActivity : AudioServiceActivity() {
                     "Next",
                     makeActionPendingIntent(actNext, 903)
                 ).build()
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.stat_sys_data_bluetooth,
-                    "Output",
-                    makeActionPendingIntent(actOutput, 904)
-                ).build()
-            )
-            .setStyle(
-                Notification.MediaStyle()
-                    .setMediaSession(session.sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2)
             )
 
         currentArt?.let { builder.setLargeIcon(it) }
