@@ -407,36 +407,10 @@ class MainActivity : AudioServiceActivity() {
         val toggleIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         val maxSec = (duration / 1000L).toInt().coerceAtLeast(1)
         val curSec = (position / 1000L).toInt().coerceIn(0, maxSec)
+        val toggleLabel = if (isPlaying) "Pause" else "Play"
         val bgRes = if (isPlaying) resId("sadbhav_notif_bg_playing", "drawable") else resId("sadbhav_notif_bg_paused", "drawable")
         val statusText = if (isPlaying) "Playing • $currentArtist" else "Paused • $currentArtist"
         val roundedArt = currentArt?.let { roundBitmap(it) }
-
-        val collapsed = RemoteViews(packageName, resId("sadbhav_notif_collapsed", "layout")).apply {
-            setInt(resId("root_c", "id"), "setBackgroundResource", bgRes)
-            setTextViewText(resId("tv_title_c", "id"), currentTitle)
-            setTextViewText(resId("tv_artist_c", "id"), statusText)
-            setImageViewResource(resId("btn_play_c", "id"), toggleIcon)
-            roundedArt?.let { setImageViewBitmap(resId("iv_art_c", "id"), it) }
-            setOnClickPendingIntent(resId("btn_prev_c", "id"), makeActionPendingIntent(actPrev, 901))
-            setOnClickPendingIntent(resId("btn_play_c", "id"), makeActionPendingIntent(actToggle, 902))
-            setOnClickPendingIntent(resId("btn_next_c", "id"), makeActionPendingIntent(actNext, 903))
-        }
-
-        val expanded = RemoteViews(packageName, resId("sadbhav_notif_expanded", "layout")).apply {
-            setInt(resId("root_e", "id"), "setBackgroundResource", bgRes)
-            setTextViewText(resId("tv_title", "id"), currentTitle)
-            setTextViewText(resId("tv_artist", "id"), statusText)
-            setTextViewText(resId("tv_pos", "id"), formatTimeMs(position))
-            setTextViewText(resId("tv_dur", "id"), formatTimeMs(duration))
-            setProgressBar(resId("pb_progress", "id"), maxSec, curSec, false)
-            setImageViewResource(resId("btn_play", "id"), toggleIcon)
-            roundedArt?.let { setImageViewBitmap(resId("iv_art", "id"), it) }
-            setOnClickPendingIntent(resId("btn_prev", "id"), makeActionPendingIntent(actPrev, 901))
-            setOnClickPendingIntent(resId("btn_play", "id"), makeActionPendingIntent(actToggle, 902))
-            setOnClickPendingIntent(resId("btn_next", "id"), makeActionPendingIntent(actNext, 903))
-            setOnClickPendingIntent(resId("btn_output", "id"), makeActionPendingIntent(actOutput, 904))
-            setOnClickPendingIntent(resId("btn_close", "id"), makeActionPendingIntent(actClose, 905))
-        }
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, notifChannelId)
@@ -449,6 +423,7 @@ class MainActivity : AudioServiceActivity() {
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(currentTitle)
             .setContentText(statusText)
+            .setSubText("Sadbhav music")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setContentIntent(contentPending)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -456,8 +431,95 @@ class MainActivity : AudioServiceActivity() {
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            .setCustomContentView(collapsed)
-            .setCustomBigContentView(expanded)
+
+        val collapsedId = resId("sadbhav_notif_collapsed", "layout")
+        val expandedId = resId("sadbhav_notif_expanded", "layout")
+        var usedCustom = false
+        if (collapsedId != 0 && expandedId != 0) {
+            try {
+                val collapsed = RemoteViews(packageName, collapsedId).apply {
+                    val rootC = resId("root_c", "id")
+                    if (rootC != 0 && bgRes != 0) setInt(rootC, "setBackgroundResource", bgRes)
+                    val titleC = resId("tv_title_c", "id")
+                    if (titleC != 0) setTextViewText(titleC, currentTitle)
+                    val artistC = resId("tv_artist_c", "id")
+                    if (artistC != 0) setTextViewText(artistC, statusText)
+                    val playC = resId("btn_play_c", "id")
+                    if (playC != 0) {
+                        setImageViewResource(playC, toggleIcon)
+                        setOnClickPendingIntent(playC, makeActionPendingIntent(actToggle, 902))
+                    }
+                    val artC = resId("iv_art_c", "id")
+                    if (artC != 0 && roundedArt != null) setImageViewBitmap(artC, roundedArt)
+                    val prevC = resId("btn_prev_c", "id")
+                    if (prevC != 0) setOnClickPendingIntent(prevC, makeActionPendingIntent(actPrev, 901))
+                    val nextC = resId("btn_next_c", "id")
+                    if (nextC != 0) setOnClickPendingIntent(nextC, makeActionPendingIntent(actNext, 903))
+                }
+
+                val expanded = RemoteViews(packageName, expandedId).apply {
+                    val rootE = resId("root_e", "id")
+                    if (rootE != 0 && bgRes != 0) setInt(rootE, "setBackgroundResource", bgRes)
+                    val titleE = resId("tv_title", "id")
+                    if (titleE != 0) setTextViewText(titleE, currentTitle)
+                    val artistE = resId("tv_artist", "id")
+                    if (artistE != 0) setTextViewText(artistE, statusText)
+                    val posE = resId("tv_pos", "id")
+                    if (posE != 0) setTextViewText(posE, formatTimeMs(position))
+                    val durE = resId("tv_dur", "id")
+                    if (durE != 0) setTextViewText(durE, formatTimeMs(duration))
+                    val pbE = resId("pb_progress", "id")
+                    if (pbE != 0) setProgressBar(pbE, maxSec, curSec, false)
+                    val playE = resId("btn_play", "id")
+                    if (playE != 0) {
+                        setImageViewResource(playE, toggleIcon)
+                        setOnClickPendingIntent(playE, makeActionPendingIntent(actToggle, 902))
+                    }
+                    val artE = resId("iv_art", "id")
+                    if (artE != 0 && roundedArt != null) setImageViewBitmap(artE, roundedArt)
+                    val prevE = resId("btn_prev", "id")
+                    if (prevE != 0) setOnClickPendingIntent(prevE, makeActionPendingIntent(actPrev, 901))
+                    val nextE = resId("btn_next", "id")
+                    if (nextE != 0) setOnClickPendingIntent(nextE, makeActionPendingIntent(actNext, 903))
+                    val outE = resId("btn_output", "id")
+                    if (outE != 0) setOnClickPendingIntent(outE, makeActionPendingIntent(actOutput, 904))
+                    val closeE = resId("btn_close", "id")
+                    if (closeE != 0) setOnClickPendingIntent(closeE, makeActionPendingIntent(actClose, 905))
+                }
+
+                builder.setCustomContentView(collapsed)
+                builder.setCustomBigContentView(expanded)
+                usedCustom = true
+            } catch (_: Exception) {
+                usedCustom = false
+            }
+        }
+
+        if (!usedCustom) {
+            roundedArt?.let { builder.setLargeIcon(it) }
+            builder
+                .addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.ic_media_previous,
+                        "Prev",
+                        makeActionPendingIntent(actPrev, 901)
+                    ).build()
+                )
+                .addAction(
+                    Notification.Action.Builder(
+                        toggleIcon,
+                        toggleLabel,
+                        makeActionPendingIntent(actToggle, 902)
+                    ).build()
+                )
+                .addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.ic_media_next,
+                        "Next",
+                        makeActionPendingIntent(actNext, 903)
+                    ).build()
+                )
+        }
 
         val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         try {
