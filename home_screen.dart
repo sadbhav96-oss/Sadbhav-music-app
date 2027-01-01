@@ -680,16 +680,22 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
-            StreamBuilder<PlayerState>(
-              stream: _player.playerStateStream,
-              builder: (context, snap) {
-                final playing = snap.data?.playing ?? false;
-                return IconButton(
-                  onPressed: () => playing ? _player.pause() : _player.play(),
-                  icon: Icon(
-                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    color: AppColors.textPrimary,
-                  ),
+            ValueListenableBuilder<bool>(
+              valueListenable: AudioFxSettings.instance.nativePlayingNotifier,
+              builder: (context, nativePlaying, _) {
+                return StreamBuilder<PlayerState>(
+                  stream: _player.playerStateStream,
+                  builder: (context, snap) {
+                    final fx = AudioFxSettings.instance;
+                    final playing = fx.nativeActive ? nativePlaying : (snap.data?.playing ?? false);
+                    return IconButton(
+                      onPressed: () => fx.togglePlayPause(_player),
+                      icon: Icon(
+                        playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                        color: AppColors.textPrimary,
+                      ),
+                    );
+                  },
                 );
               },
             ),

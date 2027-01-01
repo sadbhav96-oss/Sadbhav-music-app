@@ -5,6 +5,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 import '../models/song.dart';
 import '../services/lrc_parser.dart';
 import '../theme.dart';
+import 'audio_studio_screen.dart';
 
 class NowPlayingScreen extends StatefulWidget {
   final AudioPlayer player;
@@ -210,9 +211,72 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Transport Controls
+              // Transport Controls (unified for both just_audio & native 8D engine + 10s skip)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  IconButton(
+                    tooltip: 'Back 10s',
+                    iconSize: 30,
+                    color: AppColors.textPrimary,
+                    onPressed: () => AudioFxSettings.instance.skipSeconds(widget.player, -10),
+                    icon: const Icon(Icons.replay_10_rounded),
+                  ),
+                  IconButton(
+                    iconSize: 38,
+                    onPressed: widget.player.hasPrevious
+                        ? () => AudioFxSettings.instance.switchTrack(widget.player, next: false)
+                        : null,
+                    icon: const Icon(Icons.skip_previous_rounded),
+                  ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: AudioFxSettings.instance.nativePlayingNotifier,
+                    builder: (context, nativePlaying, _) {
+                      return StreamBuilder<PlayerState>(
+                        stream: widget.player.playerStateStream,
+                        builder: (context, snap) {
+                          final fx = AudioFxSettings.instance;
+                          final playing = fx.nativeActive ? nativePlaying : (snap.data?.playing ?? false);
+                          final done = !fx.nativeActive && snap.data?.processingState == ProcessingState.completed;
+                          return Container(
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                colors: [AppColors.primary, AppColors.accent],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                            ),
+                            child: IconButton(
+                              iconSize: 44,
+                              color: Colors.white,
+                              onPressed: () => fx.togglePlayPause(widget.player),
+                              icon: Icon(playing && !done ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                  IconButton(
+                    iconSize: 38,
+                    onPressed: widget.player.hasNext
+                        ? () => AudioFxSettings.instance.switchTrack(widget.player, next: true)
+                        : null,
+                    icon: const Icon(Icons.skip_next_rounded),
+                  ),
+                  IconButton(
+                    tooltip: 'Forward 10s',
+                    iconSize: 30,
+                    color: AppColors.textPrimary,
+                    onPressed: () => AudioFxSettings.instance.skipSeconds(widget.player, 10),
+                    icon: const Icon(Icons.forward_10_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   StreamBuilder<bool>(
                     stream: widget.player.shuffleModeEnabledStream,
@@ -227,48 +291,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       );
                     },
                   ),
-                  IconButton(
-                    iconSize: 38,
-                    onPressed: widget.player.hasPrevious ? widget.player.seekToPrevious : null,
-                    icon: const Icon(Icons.skip_previous_rounded),
-                  ),
-                  StreamBuilder<PlayerState>(
-                    stream: widget.player.playerStateStream,
-                    builder: (context, snap) {
-                      final playing = snap.data?.playing ?? false;
-                      final done = snap.data?.processingState == ProcessingState.completed;
-                      return Container(
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            colors: [AppColors.primary, AppColors.accent],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                        ),
-                        child: IconButton(
-                          iconSize: 44,
-                          color: Colors.white,
-                          onPressed: () async {
-                            if (done) {
-                              await widget.player.seek(Duration.zero);
-                              await widget.player.play();
-                            } else if (playing) {
-                              await widget.player.pause();
-                            } else {
-                              await widget.player.play();
-                            }
-                          },
-                          icon: Icon(playing && !done ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                        ),
-                      );
-                    },
-                  ),
-                  IconButton(
-                    iconSize: 38,
-                    onPressed: widget.player.hasNext ? widget.player.seekToNext : null,
-                    icon: const Icon(Icons.skip_next_rounded),
-                  ),
+                  const SizedBox(width: 24),
                   StreamBuilder<LoopMode>(
                     stream: widget.player.loopModeStream,
                     builder: (context, snap) {

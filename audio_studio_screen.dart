@@ -19,6 +19,8 @@ class AudioFxSettings {
   String eqPreset = 'Atmos-Style';
   String spatialMode = 'Off'; // Off, 8D, 12D, 16D, 24D, 32D
   bool nativeActive = false;
+  bool nativePlaying = false;
+  final ValueNotifier<bool> nativePlayingNotifier = ValueNotifier<bool>(false);
   String? currentPath;
   List<int> freqs = [60, 230, 910, 3600, 14000];
   int minDb = -1500;
@@ -117,6 +119,8 @@ class AudioFxSettings {
     currentPath = path;
     if (enabled && spatialMode != 'Off') {
       nativeActive = true;
+      nativePlaying = true;
+      nativePlayingNotifier.value = true;
       await player.pause();
       final res = await _ch.invokeMethod<dynamic>('nativePlay', {
         'path': path,
@@ -133,7 +137,96 @@ class AudioFxSettings {
   Future<void> stopNativeIfActive() async {
     if (nativeActive) {
       nativeActive = false;
+      nativePlaying = false;
+      nativePlayingNotifier.value = false;
       await _ch.invokeMethod('nativeStop');
+    }
+  }
+
+  Future<void> togglePlayPause(AudioPlayer player) async {
+    if (nativeActive) {
+      if (nativePlaying) {
+        await _ch.invokeMethod('nativePause');
+        nativePlaying = false;
+      } else {
+        await player.pause();
+        await _ch.invokeMethod('nativeResume');
+        nativePlaying = true;
+      }
+      nativePlayingNotifier.value = nativePlaying;
+    } else {
+      final done = player.processingState == ProcessingState.completed;
+      if (done) {
+        await player.seek(Duration.zero);
+        await player.play();
+      } else if (player.playing) {
+        await player.pause();
+      } else {
+        await player.play();
+      }
+    }
+  }
+
+  Future<void> skipSeconds(AudioPlayer player, int deltaSeconds) async {
+    if (nativeActive) {
+      final posMs = await _ch.invokeMethod<int>('nativePosition') ?? 0;
+      final target = (posMs + deltaSeconds * 1000).clamp(0, 86400000);
+      await _ch.invokeMethod('nativeSeek', {'positionMs': target});
+    } else {
+      final dur = player.duration ?? const Duration(hours: 2);
+      final target = player.position + Duration(seconds: deltaSeconds);
+      if (target < Duration.zero) {
+        await player.seek(Duration.zero);
+      } else if (target > dur) {
+        await player.seek(dur);
+      } else {
+        await player.seek(target);
+      }
+    }
+  }
+
+  Future<void> seekToMs(AudioPlayer player, int targetMs) async {
+    if (nativeActive) {
+      await _ch.invokeMethod('nativeSeek', {'positionMs': targetMs < 0 ? 0 : targetMs});
+    } else {
+      await player.seek(Duration(milliseconds: targetMs < 0 ? 0 : targetMs));
+    }
+  }
+
+  Future<void> switchTrack(AudioPlayer player, {required bool next}) async {
+    if (nativeActive) {
+      await stopNativeIfActive();
+    }
+    if (next) {
+      if (player.hasNext) {
+        await player.seekToNext();
+      } else {
+        return;
+      }
+    } else {
+      if (player.hasPrevious) {
+        await player.seekToPrevious();
+      } else {
+        return;
+      }
+    }
+    final src = player.sequenceState?.currentSource;
+    final tag = src?.tag;
+    String? path;
+    if (tag is Map && tag['id'] is String) {
+      path = tag['id'] as String;
+    } else if (tag != null) {
+      try {
+        path = (tag as dynamic).id as String?;
+      } catch (_) {}
+    }
+    if (path != null && path.isNotEmpty) {
+      currentPath = path;
+    }
+    if (enabled && spatialMode != 'Off' && currentPath != null && currentPath!.isNotEmpty) {
+      await playWithEngine(player, currentPath!);
+    } else {
+      await player.play();
     }
   }
 
@@ -146,6 +239,8 @@ class AudioFxSettings {
           final pos = player.position.inMilliseconds;
           await player.pause();
           nativeActive = true;
+          nativePlaying = true;
+          nativePlayingNotifier.value = true;
           final res = await _ch.invokeMethod<dynamic>('nativePlay', {
             'path': path,
             'positionMs': pos,
@@ -156,6 +251,8 @@ class AudioFxSettings {
         final posMs =
             await _ch.invokeMethod<int>('nativeStop') ?? 0;
         nativeActive = false;
+        nativePlaying = false;
+        nativePlayingNotifier.value = false;
         if (posMs > 0) {
           await player.seek(Duration(milliseconds: posMs));
         }
