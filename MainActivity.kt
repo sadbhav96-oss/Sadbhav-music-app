@@ -30,6 +30,13 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import android.widget.RemoteViews
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.RectF
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -68,6 +75,7 @@ class MainActivity : AudioServiceActivity() {
     private val actToggle = "com.purpleplayer.ACTION_TOGGLE"
     private val actNext = "com.purpleplayer.ACTION_NEXT"
     private val actOutput = "com.purpleplayer.ACTION_OUTPUT"
+    private val actClose = "com.purpleplayer.ACTION_CLOSE"
 
     private var mediaSession: MediaSession? = null
     private var currentTitle: String = "Sadbhav music"
@@ -79,6 +87,26 @@ class MainActivity : AudioServiceActivity() {
     private var lastDurationMs: Long = 0L
     private var lastPositionMs: Long = 0L
     private var receiverRegistered: Boolean = false
+    private val progressHandler = Handler(Looper.getMainLooper())
+    private var lastUpdateRealtimeMs: Long = 0L
+
+    private val progressRunnable = object : Runnable {
+        override fun run() {
+            if (lastIsPlaying) {
+                val p = nativePlayer
+                val pos = if (p != null) {
+                    try { p.currentPosition.toLong().coerceAtLeast(0L) } catch (_: Exception) { lastPositionMs }
+                } else {
+                    val elapsed = (System.currentTimeMillis() - lastUpdateRealtimeMs).coerceAtLeast(0L)
+                    (lastPositionMs + (elapsed * currentSpeed).toLong()).coerceAtMost(
+                        if (lastDurationMs > 0L) lastDurationMs else Long.MAX_VALUE
+                    )
+                }
+                updateMediaSessionAndNotification(true, lastDurationMs, pos)
+                progressHandler.postDelayed(this, 1000L)
+            }
+        }
+    }
 
     private val notifReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -114,6 +142,16 @@ class MainActivity : AudioServiceActivity() {
                     }
                 }
                 actOutput -> openAudioOutputSwitcher()
+                actClose -> {
+                    progressHandler.removeCallbacks(progressRunnable)
+                    lastIsPlaying = false
+                    if (nativePlayer != null) {
+                        try { nativePlayer?.pause() } catch (_: Exception) {}
+                        stopPanLoop()
+                    }
+                    runOnUiThread { fxChannel?.invokeMethod("onNotificationAction", "pause") }
+                    cancelNativeNotification()
+                }
             }
         }
     }
@@ -196,6 +234,7 @@ class MainActivity : AudioServiceActivity() {
             addAction(actToggle)
             addAction(actNext)
             addAction(actOutput)
+            addAction(actClose)
         }
         ContextCompat.registerReceiver(
             this,
@@ -270,6 +309,31 @@ class MainActivity : AudioServiceActivity() {
         return PendingIntent.getBroadcast(this, reqCode, intent, flags)
     }
 
+    private fun formatTimeMs(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val m = totalSec / 60L
+        val s = totalSec % 60L
+        return String.format("%02d:%02d", m, s)
+    }
+
+    private fun roundBitmap(src: Bitmap, sizePx: Int = 180, radiusPx: Float = 28f): Bitmap {
+        return try {
+            val scaled = Bitmap.createScaledBitmap(src, sizePx, sizePx, true)
+            val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(output)
+            val paint = Paint().apply { isAntiAlias = true }
+            val rect = Rect(0, 0, sizePx, sizePx)
+            val rectF = RectF(rect)
+            canvas.drawARGB(0, 0, 0, 0)
+            canvas.drawRoundRect(rectF, radiusPx, radiusPx, paint)
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            canvas.drawBitmap(scaled, rect, rect, paint)
+            output
+        } catch (_: Exception) {
+            src
+        }
+    }
+
     private fun updateMediaSessionAndNotification(
         isPlaying: Boolean,
         overrideDurationMs: Long? = null,
@@ -290,6 +354,12 @@ class MainActivity : AudioServiceActivity() {
         })
         lastDurationMs = duration
         lastPositionMs = position
+        lastUpdateRealtimeMs = System.currentTimeMillis()
+
+        progressHandler.removeCallbacks(progressRunnable)
+        if (isPlaying) {
+            progressHandler.postDelayed(progressRunnable, 1000L)
+        }
 
         val metaBuilder = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
@@ -330,6 +400,40 @@ class MainActivity : AudioServiceActivity() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
         )
 
+        val toggleIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val maxSec = (duration / 1000L).toInt().coerceAtLeast(1)
+        val curSec = (position / 1000L).toInt().coerceIn(0, maxSec)
+        val bgRes = if (isPlaying) R.drawable.sadbhav_notif_bg_playing else R.drawable.sadbhav_notif_bg_paused
+        val statusText = if (isPlaying) "Playing • $currentArtist" else "Paused • $currentArtist"
+        val roundedArt = currentArt?.let { roundBitmap(it) }
+
+        val collapsed = RemoteViews(packageName, R.layout.sadbhav_notif_collapsed).apply {
+            setInt(R.id.root_c, "setBackgroundResource", bgRes)
+            setTextViewText(R.id.tv_title_c, currentTitle)
+            setTextViewText(R.id.tv_artist_c, statusText)
+            setImageViewResource(R.id.btn_play_c, toggleIcon)
+            roundedArt?.let { setImageViewBitmap(R.id.iv_art_c, it) }
+            setOnClickPendingIntent(R.id.btn_prev_c, makeActionPendingIntent(actPrev, 901))
+            setOnClickPendingIntent(R.id.btn_play_c, makeActionPendingIntent(actToggle, 902))
+            setOnClickPendingIntent(R.id.btn_next_c, makeActionPendingIntent(actNext, 903))
+        }
+
+        val expanded = RemoteViews(packageName, R.layout.sadbhav_notif_expanded).apply {
+            setInt(R.id.root_e, "setBackgroundResource", bgRes)
+            setTextViewText(R.id.tv_title, currentTitle)
+            setTextViewText(R.id.tv_artist, statusText)
+            setTextViewText(R.id.tv_pos, formatTimeMs(position))
+            setTextViewText(R.id.tv_dur, formatTimeMs(duration))
+            setProgressBar(R.id.pb_progress, maxSec, curSec, false)
+            setImageViewResource(R.id.btn_play, toggleIcon)
+            roundedArt?.let { setImageViewBitmap(R.id.iv_art, it) }
+            setOnClickPendingIntent(R.id.btn_prev, makeActionPendingIntent(actPrev, 901))
+            setOnClickPendingIntent(R.id.btn_play, makeActionPendingIntent(actToggle, 902))
+            setOnClickPendingIntent(R.id.btn_next, makeActionPendingIntent(actNext, 903))
+            setOnClickPendingIntent(R.id.btn_output, makeActionPendingIntent(actOutput, 904))
+            setOnClickPendingIntent(R.id.btn_close, makeActionPendingIntent(actClose, 905))
+        }
+
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, notifChannelId)
         } else {
@@ -337,14 +441,10 @@ class MainActivity : AudioServiceActivity() {
             Notification.Builder(this)
         }
 
-        val toggleIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-        val toggleLabel = if (isPlaying) "Pause" else "Play"
-
         builder
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(currentTitle)
-            .setContentText(if (isPlaying) "Playing • $currentArtist" else "Paused • $currentArtist")
-            .setSubText("Sadbhav music")
+            .setContentText(statusText)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setContentIntent(contentPending)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -352,29 +452,8 @@ class MainActivity : AudioServiceActivity() {
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_media_previous,
-                    "Prev",
-                    makeActionPendingIntent(actPrev, 901)
-                ).build()
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    toggleIcon,
-                    toggleLabel,
-                    makeActionPendingIntent(actToggle, 902)
-                ).build()
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_media_next,
-                    "Next",
-                    makeActionPendingIntent(actNext, 903)
-                ).build()
-            )
-
-        currentArt?.let { builder.setLargeIcon(it) }
+            .setCustomContentView(collapsed)
+            .setCustomBigContentView(expanded)
 
         val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         try {
@@ -383,6 +462,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private fun cancelNativeNotification() {
+        progressHandler.removeCallbacks(progressRunnable)
         val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         try { mgr.cancel(notifId) } catch (_: Exception) {}
         try {
