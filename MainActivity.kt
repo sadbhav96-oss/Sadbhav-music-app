@@ -1,8 +1,20 @@
 package com.purpleplayer.purple_player
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
+import android.media.MediaMetadata
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.media.audiofx.BassBoost
@@ -10,11 +22,14 @@ import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -45,6 +60,55 @@ class MainActivity : AudioServiceActivity() {
     private var fxChannel: MethodChannel? = null
     private var currentSpeed: Float = 1.0f
     private var currentPitch: Float = 1.0f
+
+    // Native MediaSession + Notification bar controls
+    private val notifChannelId = "sadbhav_native_playback"
+    private val notifId = 8102
+    private val actPrev = "com.purpleplayer.ACTION_PREV"
+    private val actToggle = "com.purpleplayer.ACTION_TOGGLE"
+    private val actNext = "com.purpleplayer.ACTION_NEXT"
+    private val actOutput = "com.purpleplayer.ACTION_OUTPUT"
+
+    private var mediaSession: MediaSession? = null
+    private var currentTitle: String = "Sadbhav music"
+    private var currentArtist: String = "Offline Library"
+    private var currentAlbum: String = "Offline Library"
+    private var currentArt: Bitmap? = null
+    private var receiverRegistered: Boolean = false
+
+    private val notifReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                actPrev -> runOnUiThread {
+                    fxChannel?.invokeMethod("onNotificationAction", "prev")
+                }
+                actNext -> runOnUiThread {
+                    fxChannel?.invokeMethod("onNotificationAction", "next")
+                }
+                actToggle -> {
+                    val p = nativePlayer
+                    if (p != null) {
+                        if (p.isPlaying) {
+                            try { p.pause() } catch (_: Exception) {}
+                            stopPanLoop()
+                            updateMediaSessionAndNotification(false)
+                            runOnUiThread {
+                                fxChannel?.invokeMethod("onNotificationAction", "pause")
+                            }
+                        } else {
+                            try { p.start() } catch (_: Exception) {}
+                            startOrStopPanLoop()
+                            updateMediaSessionAndNotification(true)
+                            runOnUiThread {
+                                fxChannel?.invokeMethod("onNotificationAction", "play")
+                            }
+                        }
+                    }
+                }
+                actOutput -> openAudioOutputSwitcher()
+            }
+        }
+    }
 
     private val panRunnable = object : Runnable {
         override fun run() {
@@ -82,8 +146,250 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        createNotificationChannel()
+        registerNotifReceiver()
         if (!hasAudioPermission()) {
-            ActivityCompat.requestPermissions(this, arrayOf(audioPermission()), reqAudio)
+            val perms = mutableListOf(audioPermission())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            ActivityCompat.requestPermissions(this, perms.toTypedArray(), reqAudio)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), reqAudio + 1)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel(
+                notifChannelId,
+                "Sadbhav music Spatial Playback",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Playback controls for Sadbhav music"
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            mgr.createNotificationChannel(ch)
+        }
+    }
+
+    private fun registerNotifReceiver() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(actPrev)
+            addAction(actToggle)
+            addAction(actNext)
+            addAction(actOutput)
+        }
+        ContextCompat.registerReceiver(
+            this,
+            notifReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        receiverRegistered = true
+    }
+
+    private fun ensureMediaSession(): MediaSession {
+        mediaSession?.let { return it }
+        val session = MediaSession(this, "SadbhavMusicSession")
+        session.setCallback(object : MediaSession.Callback() {
+            override fun onPlay() {
+                try { nativePlayer?.start() } catch (_: Exception) {}
+                startOrStopPanLoop()
+                updateMediaSessionAndNotification(true)
+                runOnUiThread { fxChannel?.invokeMethod("onNotificationAction", "play") }
+            }
+
+            override fun onPause() {
+                try { nativePlayer?.pause() } catch (_: Exception) {}
+                stopPanLoop()
+                updateMediaSessionAndNotification(false)
+                runOnUiThread { fxChannel?.invokeMethod("onNotificationAction", "pause") }
+            }
+
+            override fun onSkipToNext() {
+                runOnUiThread { fxChannel?.invokeMethod("onNotificationAction", "next") }
+            }
+
+            override fun onSkipToPrevious() {
+                runOnUiThread { fxChannel?.invokeMethod("onNotificationAction", "prev") }
+            }
+
+            override fun onSeekTo(pos: Long) {
+                try { nativePlayer?.seekTo(pos.toInt()) } catch (_: Exception) {}
+                updateMediaSessionAndNotification(nativePlayer?.isPlaying == true)
+            }
+        })
+        session.isActive = true
+        mediaSession = session
+        return session
+    }
+
+    private fun extractAlbumArt(path: String): Bitmap? {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(path)
+            val bytes = mmr.embeddedPicture
+            if (bytes != null && bytes.isNotEmpty()) {
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } else {
+                BitmapFactory.decodeResource(resources, applicationInfo.icon)
+            }
+        } catch (_: Exception) {
+            try { BitmapFactory.decodeResource(resources, applicationInfo.icon) } catch (_: Exception) { null }
+        } finally {
+            try { mmr.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun makeActionPendingIntent(action: String, reqCode: Int): PendingIntent {
+        val intent = Intent(action).apply { setPackage(packageName) }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+        return PendingIntent.getBroadcast(this, reqCode, intent, flags)
+    }
+
+    private fun updateMediaSessionAndNotification(isPlaying: Boolean) {
+        val p = nativePlayer ?: return
+        val session = ensureMediaSession()
+        val duration = try { p.duration.toLong().coerceAtLeast(0L) } catch (_: Exception) { 0L }
+        val position = try { p.currentPosition.toLong().coerceAtLeast(0L) } catch (_: Exception) { 0L }
+
+        val metaBuilder = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, duration)
+        currentArt?.let {
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it)
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ART, it)
+        }
+        session.setMetadata(metaBuilder.build())
+
+        val actions = PlaybackState.ACTION_PLAY or
+            PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or
+            PlaybackState.ACTION_SKIP_TO_NEXT or
+            PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackState.ACTION_SEEK_TO
+        val state = PlaybackState.Builder()
+            .setActions(actions)
+            .setState(
+                if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                position,
+                if (isPlaying) currentSpeed else 0f
+            )
+            .build()
+        session.setPlaybackState(state)
+        session.isActive = true
+
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPending = PendingIntent.getActivity(
+            this,
+            900,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+        )
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, notifChannelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        val toggleIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val toggleLabel = if (isPlaying) "Pause" else "Play"
+
+        builder
+            .setSmallIcon(applicationInfo.icon)
+            .setContentTitle(currentTitle)
+            .setContentText(currentArtist)
+            .setSubText("Sadbhav music")
+            .setContentIntent(contentPending)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(isPlaying)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .addAction(
+                Notification.Action.Builder(
+                    android.R.drawable.ic_media_previous,
+                    "Previous",
+                    makeActionPendingIntent(actPrev, 901)
+                ).build()
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    toggleIcon,
+                    toggleLabel,
+                    makeActionPendingIntent(actToggle, 902)
+                ).build()
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    android.R.drawable.ic_media_next,
+                    "Next",
+                    makeActionPendingIntent(actNext, 903)
+                ).build()
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    android.R.drawable.stat_sys_data_bluetooth,
+                    "Output",
+                    makeActionPendingIntent(actOutput, 904)
+                ).build()
+            )
+            .setStyle(
+                Notification.MediaStyle()
+                    .setMediaSession(session.sessionToken)
+                    .setShowActionsInCompactView(0, 1, 2)
+            )
+
+        currentArt?.let { builder.setLargeIcon(it) }
+
+        val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        try {
+            mgr.notify(notifId, builder.build())
+        } catch (_: Exception) {}
+    }
+
+    private fun cancelNativeNotification() {
+        val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        try { mgr.cancel(notifId) } catch (_: Exception) {}
+        try {
+            mediaSession?.isActive = false
+        } catch (_: Exception) {}
+    }
+
+    private fun openAudioOutputSwitcher() {
+        val candidates = listOf(
+            Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT").apply {
+                putExtra("com.android.settings.panel.extra.PACKAGE_NAME", packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent("android.settings.panel.action.MEDIA_OUTPUT").apply {
+                putExtra("com.android.settings.panel.extra.PACKAGE_NAME", packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        for (i in candidates) {
+            try {
+                startActivity(i)
+                return
+            } catch (_: Exception) {}
         }
     }
 
@@ -124,29 +430,49 @@ class MainActivity : AudioServiceActivity() {
                     "nativePlay" -> {
                         val path = call.argument<String>("path") ?: ""
                         val posMs = call.argument<Int>("positionMs") ?: 0
+                        currentTitle = call.argument<String>("title") ?: currentTitle
+                        currentArtist = call.argument<String>("artist") ?: currentArtist
+                        currentAlbum = call.argument<String>("album") ?: currentAlbum
                         if (path.isNotEmpty()) {
                             playNativeFile(path, posMs)
                         }
                         result.success(getBandInfo())
                     }
+                    "updateMeta" -> {
+                        currentTitle = call.argument<String>("title") ?: currentTitle
+                        currentArtist = call.argument<String>("artist") ?: currentArtist
+                        currentAlbum = call.argument<String>("album") ?: currentAlbum
+                        if (nativePlayer != null) {
+                            updateMediaSessionAndNotification(nativePlayer?.isPlaying == true)
+                        }
+                        result.success(true)
+                    }
+                    "openOutputSwitcher" -> {
+                        openAudioOutputSwitcher()
+                        result.success(true)
+                    }
                     "nativePause" -> {
                         try { nativePlayer?.pause() } catch (_: Exception) {}
                         stopPanLoop()
+                        updateMediaSessionAndNotification(false)
                         result.success(true)
                     }
                     "nativeResume" -> {
                         try { nativePlayer?.start() } catch (_: Exception) {}
                         startOrStopPanLoop()
+                        updateMediaSessionAndNotification(true)
                         result.success(true)
                     }
                     "nativeSeek" -> {
                         val posMs = call.argument<Int>("positionMs") ?: 0
                         try { nativePlayer?.seekTo(posMs) } catch (_: Exception) {}
+                        updateMediaSessionAndNotification(nativePlayer?.isPlaying == true)
                         result.success(true)
                     }
                     "nativeStop" -> {
                         val pos = try { nativePlayer?.currentPosition ?: 0 } catch (_: Exception) { 0 }
                         releaseNativePlayer()
+                        cancelNativeNotification()
                         result.success(pos)
                     }
                     "nativePosition" -> {
@@ -251,11 +577,14 @@ class MainActivity : AudioServiceActivity() {
             }
             attachEffects(mp.audioSessionId)
             nativePlayer = mp
+            currentArt = extractAlbumArt(path)
             mp.start()
             applySpeedPitch()
             startOrStopPanLoop()
+            updateMediaSessionAndNotification(true)
         } catch (_: Exception) {
             releaseNativePlayer()
+            cancelNativeNotification()
         }
     }
 
@@ -318,6 +647,13 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onDestroy() {
         releaseNativePlayer()
+        cancelNativeNotification()
+        try { mediaSession?.release() } catch (_: Exception) {}
+        mediaSession = null
+        if (receiverRegistered) {
+            try { unregisterReceiver(notifReceiver) } catch (_: Exception) {}
+            receiverRegistered = false
+        }
         releaseEffects()
         super.onDestroy()
     }

@@ -28,14 +28,55 @@ class AudioFxSettings {
   List<int> bandLevels = [350, 180, 0, 240, 320];
 
   VoidCallback? onNativeTrackFinished;
+  VoidCallback? onNotificationNext;
+  VoidCallback? onNotificationPrev;
 
   static final AudioFxSettings instance = AudioFxSettings._();
   AudioFxSettings._();
+
+  Future<void> openOutputSwitcher() async {
+    try {
+      await _ch.invokeMethod('openOutputSwitcher');
+    } catch (_) {}
+  }
+
+  Map<String, String> _readMeta(AudioPlayer player) {
+    final tag = player.sequenceState?.currentSource?.tag;
+    String title = 'Sadbhav music';
+    String artist = 'Offline Library';
+    String album = 'Offline Library';
+    if (tag is Map) {
+      title = (tag['title'] as String?) ?? title;
+      artist = (tag['artist'] as String?) ?? artist;
+      album = (tag['album'] as String?) ?? album;
+    } else if (tag != null) {
+      try {
+        final d = tag as dynamic;
+        if (d.title is String) title = d.title as String;
+        if (d.artist is String) artist = d.artist as String;
+        if (d.album is String) album = d.album as String;
+      } catch (_) {}
+    }
+    return {'title': title, 'artist': artist, 'album': album};
+  }
 
   Future<void> loadAndAttach(AudioPlayer player) async {
     _ch.setMethodCallHandler((call) async {
       if (call.method == 'onNativeComplete') {
         onNativeTrackFinished?.call();
+      } else if (call.method == 'onNotificationAction') {
+        final action = call.arguments as String?;
+        if (action == 'next') {
+          onNotificationNext?.call();
+        } else if (action == 'prev') {
+          onNotificationPrev?.call();
+        } else if (action == 'pause') {
+          nativePlaying = false;
+          nativePlayingNotifier.value = false;
+        } else if (action == 'play') {
+          nativePlaying = true;
+          nativePlayingNotifier.value = true;
+        }
       }
     });
 
@@ -122,9 +163,13 @@ class AudioFxSettings {
       nativePlaying = true;
       nativePlayingNotifier.value = true;
       await player.pause();
+      final meta = _readMeta(player);
       final res = await _ch.invokeMethod<dynamic>('nativePlay', {
         'path': path,
         'positionMs': startMs,
+        'title': meta['title'],
+        'artist': meta['artist'],
+        'album': meta['album'],
       });
       _readBandMap(res);
       await applyAll(player);
@@ -241,9 +286,13 @@ class AudioFxSettings {
           nativeActive = true;
           nativePlaying = true;
           nativePlayingNotifier.value = true;
+          final meta = _readMeta(player);
           final res = await _ch.invokeMethod<dynamic>('nativePlay', {
             'path': path,
             'positionMs': pos,
+            'title': meta['title'],
+            'artist': meta['artist'],
+            'album': meta['album'],
           });
           _readBandMap(res);
         }

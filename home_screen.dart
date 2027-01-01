@@ -46,6 +46,12 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _initData();
+    AudioFxSettings.instance.onNotificationNext = () {
+      AudioFxSettings.instance.switchTrack(_player, next: true);
+    };
+    AudioFxSettings.instance.onNotificationPrev = () {
+      AudioFxSettings.instance.switchTrack(_player, next: false);
+    };
     AudioFxSettings.instance.onNativeTrackFinished = () {
       if (_activeQueue.isNotEmpty) {
         final next = (_activeIndex + 1) % _activeQueue.length;

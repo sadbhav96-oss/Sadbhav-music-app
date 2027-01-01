@@ -100,6 +100,14 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         title: const Text('Now Playing', style: TextStyle(fontSize: 16)),
         actions: [
           IconButton(
+            tooltip: 'Bluetooth / Audio output',
+            onPressed: () => AudioFxSettings.instance.openOutputSwitcher(),
+            icon: const Icon(
+              Icons.bluetooth_audio_rounded,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          IconButton(
             tooltip: 'Synced lyrics',
             onPressed: () => setState(() => _showLyrics = !_showLyrics),
             icon: Icon(
