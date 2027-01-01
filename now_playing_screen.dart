@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import '../models/song.dart';
 import '../services/lrc_parser.dart';
 import '../theme.dart';
@@ -130,27 +131,37 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          song.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${song.artist} • ${song.album}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: AppColors.textMuted),
-                        ),
-                      ],
+                    child: StreamBuilder<SequenceState?>(
+                      stream: widget.player.sequenceStateStream,
+                      builder: (context, snap) {
+                        final tag = snap.data?.currentSource?.tag;
+                        final media = tag is MediaItem ? tag : null;
+                        final liveTitle = media?.title ?? song.title;
+                        final liveArtist = media?.artist ?? song.artist;
+                        final liveAlbum = media?.album ?? song.album;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              liveTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '$liveArtist • $liveAlbum',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: AppColors.textMuted),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                   IconButton(
