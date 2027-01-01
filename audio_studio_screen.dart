@@ -40,6 +40,24 @@ class AudioFxSettings {
     } catch (_) {}
   }
 
+  Future<void> pushNotificationMeta(
+    AudioPlayer player, {
+    required bool isPlaying,
+  }) async {
+    try {
+      final meta = _readMeta(player);
+      await _ch.invokeMethod('updateMeta', {
+        'title': meta['title'],
+        'artist': meta['artist'],
+        'album': meta['album'],
+        'path': currentPath ?? '',
+        'isPlaying': isPlaying,
+        'durationMs': player.duration?.inMilliseconds ?? 0,
+        'positionMs': player.position.inMilliseconds,
+      });
+    } catch (_) {}
+  }
+
   Map<String, String> _readMeta(AudioPlayer player) {
     final tag = player.sequenceState?.currentSource?.tag;
     String title = 'Sadbhav music';
@@ -70,12 +88,24 @@ class AudioFxSettings {
           onNotificationNext?.call();
         } else if (action == 'prev') {
           onNotificationPrev?.call();
+        } else if (action == 'toggle') {
+          await togglePlayPause(player);
         } else if (action == 'pause') {
-          nativePlaying = false;
-          nativePlayingNotifier.value = false;
+          if (nativeActive) {
+            nativePlaying = false;
+            nativePlayingNotifier.value = false;
+          } else {
+            await player.pause();
+            await pushNotificationMeta(player, isPlaying: false);
+          }
         } else if (action == 'play') {
-          nativePlaying = true;
-          nativePlayingNotifier.value = true;
+          if (nativeActive) {
+            nativePlaying = true;
+            nativePlayingNotifier.value = true;
+          } else {
+            await player.play();
+            await pushNotificationMeta(player, isPlaying: true);
+          }
         }
       }
     });
@@ -107,6 +137,18 @@ class AudioFxSettings {
       if (!nativeActive && id != null && id > 0) {
         await _attachSession(id);
         await applyAll(player);
+      }
+    });
+
+    player.playingStream.listen((isPlaying) {
+      if (!nativeActive && currentPath != null && currentPath!.isNotEmpty) {
+        pushNotificationMeta(player, isPlaying: isPlaying);
+      }
+    });
+
+    player.sequenceStateStream.listen((_) {
+      if (!nativeActive && currentPath != null && currentPath!.isNotEmpty) {
+        pushNotificationMeta(player, isPlaying: player.playing);
       }
     });
   }
@@ -204,10 +246,13 @@ class AudioFxSettings {
       if (done) {
         await player.seek(Duration.zero);
         await player.play();
+        await pushNotificationMeta(player, isPlaying: true);
       } else if (player.playing) {
         await player.pause();
+        await pushNotificationMeta(player, isPlaying: false);
       } else {
         await player.play();
+        await pushNotificationMeta(player, isPlaying: true);
       }
     }
   }

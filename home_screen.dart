@@ -196,6 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
     } else {
       await AudioFxSettings.instance.stopNativeIfActive();
       await _player.play();
+      await AudioFxSettings.instance.pushNotificationMeta(_player, isPlaying: true);
     }
   }
 

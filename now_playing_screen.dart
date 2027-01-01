@@ -199,7 +199,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       Slider(
                         value: curMs,
                         max: maxMs,
-                        onChanged: (v) => widget.player.seek(Duration(milliseconds: v.toInt())),
+                        onChanged: (v) => AudioFxSettings.instance.seekToMs(widget.player, v.toInt()),
                       ),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
