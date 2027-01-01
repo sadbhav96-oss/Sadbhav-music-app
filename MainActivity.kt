@@ -2,6 +2,9 @@ package com.purpleplayer.purple_player
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
@@ -9,12 +12,16 @@ import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import kotlin.math.cos
+import kotlin.math.sin
 
 class MainActivity : AudioServiceActivity() {
     private val mediaChannelName = "com.purpleplayer/media_scanner"
@@ -28,6 +35,50 @@ class MainActivity : AudioServiceActivity() {
     private var virt: Virtualizer? = null
     private var reverb: PresetReverb? = null
     private var loud: LoudnessEnhancer? = null
+
+    // Native MediaPlayer for REAL Left/Right 8D/12D/16D/24D/32D circular stereo panning
+    private var nativePlayer: MediaPlayer? = null
+    private var spatialMode: String = "Off"
+    private var fxEnabled: Boolean = true
+    private var panPhase: Double = 0.0
+    private val panHandler = Handler(Looper.getMainLooper())
+    private var fxChannel: MethodChannel? = null
+    private var currentSpeed: Float = 1.0f
+    private var currentPitch: Float = 1.0f
+
+    private val panRunnable = object : Runnable {
+        override fun run() {
+            val p = nativePlayer
+            if (p != null && spatialMode != "Off" && fxEnabled) {
+                val step = when (spatialMode) {
+                    "8D" -> 0.032
+                    "12D" -> 0.044
+                    "16D" -> 0.058
+                    "24D" -> 0.075
+                    "32D" -> 0.095
+                    else -> 0.0
+                }
+                panPhase += step
+                // Constant-power sine/cosine panning for zero center dip & smooth L<->R spin
+                val angle = when (spatialMode) {
+                    "16D" -> (sin(panPhase) * 0.5 + 0.5) * (Math.PI / 2.0)
+                    "24D" -> (sin(panPhase * 1.15) * 0.5 + 0.5) * (Math.PI / 2.0)
+                    "32D" -> ((sin(panPhase) * 0.65 + cos(panPhase * 0.6) * 0.35) * 0.5 + 0.5).coerceIn(0.0, 1.0) * (Math.PI / 2.0)
+                    else -> (sin(panPhase) * 0.5 + 0.5) * (Math.PI / 2.0)
+                }
+                val left = cos(angle).toFloat().coerceIn(0.04f, 1.0f)
+                val right = sin(angle).toFloat().coerceIn(0.04f, 1.0f)
+                try {
+                    p.setVolume(left, right)
+                } catch (_: Exception) {}
+                panHandler.postDelayed(this, 40L)
+            } else if (p != null) {
+                try {
+                    p.setVolume(1.0f, 1.0f)
+                } catch (_: Exception) {}
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,56 +104,166 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, fxChannelName)
-            .setMethodCallHandler { call, result ->
-                try {
-                    when (call.method) {
-                        "attachSession" -> {
-                            val sid = call.argument<Int>("sessionId") ?: 0
+        val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, fxChannelName)
+        fxChannel = ch
+        ch.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "attachSession" -> {
+                        val sid = call.argument<Int>("sessionId") ?: 0
+                        if (nativePlayer == null) {
                             attachEffects(sid)
-                            result.success(getBandInfo())
                         }
-                        "setEnabled" -> {
-                            val on = call.argument<Boolean>("enabled") ?: true
-                            eq?.enabled = on
-                            bass?.enabled = on
-                            virt?.enabled = on
-                            reverb?.enabled = on
-                            loud?.enabled = on
-                            result.success(true)
-                        }
-                        "setBass" -> {
-                            val strength = (call.argument<Int>("strength") ?: 0).coerceIn(0, 1000)
-                            bass?.setStrength(strength.toShort())
-                            result.success(true)
-                        }
-                        "setVirtualizer" -> {
-                            val strength = (call.argument<Int>("strength") ?: 0).coerceIn(0, 1000)
-                            virt?.setStrength(strength.toShort())
-                            result.success(true)
-                        }
-                        "setReverb" -> {
-                            val preset = (call.argument<Int>("preset") ?: 0).coerceIn(0, 6)
-                            reverb?.preset = preset.toShort()
-                            result.success(true)
-                        }
-                        "setLoudness" -> {
-                            val gainMb = (call.argument<Int>("gainMb") ?: 0).coerceIn(0, 1200)
-                            loud?.setTargetGain(gainMb)
-                            result.success(true)
-                        }
-                        "setBandLevel" -> {
-                            val band = (call.argument<Int>("band") ?: 0).toShort()
-                            val level = (call.argument<Int>("level") ?: 0).toShort()
-                            eq?.setBandLevel(band, level)
-                            result.success(true)
-                        }
-                        else -> result.notImplemented()
+                        result.success(getBandInfo())
                     }
-                } catch (e: Exception) {
-                    result.success(false)
+                    "setSpatialMode" -> {
+                        spatialMode = call.argument<String>("mode") ?: "Off"
+                        startOrStopPanLoop()
+                        result.success(true)
+                    }
+                    "nativePlay" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        val posMs = call.argument<Int>("positionMs") ?: 0
+                        if (path.isNotEmpty()) {
+                            playNativeFile(path, posMs)
+                        }
+                        result.success(getBandInfo())
+                    }
+                    "nativePause" -> {
+                        try { nativePlayer?.pause() } catch (_: Exception) {}
+                        stopPanLoop()
+                        result.success(true)
+                    }
+                    "nativeResume" -> {
+                        try { nativePlayer?.start() } catch (_: Exception) {}
+                        startOrStopPanLoop()
+                        result.success(true)
+                    }
+                    "nativeSeek" -> {
+                        val posMs = call.argument<Int>("positionMs") ?: 0
+                        try { nativePlayer?.seekTo(posMs) } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    "nativeStop" -> {
+                        val pos = try { nativePlayer?.currentPosition ?: 0 } catch (_: Exception) { 0 }
+                        releaseNativePlayer()
+                        result.success(pos)
+                    }
+                    "nativePosition" -> {
+                        val pos = try { nativePlayer?.currentPosition ?: 0 } catch (_: Exception) { 0 }
+                        result.success(pos)
+                    }
+                    "setSpeedPitch" -> {
+                        currentSpeed = (call.argument<Double>("speed") ?: 1.0).toFloat().coerceIn(0.5f, 2.0f)
+                        currentPitch = (call.argument<Double>("pitch") ?: 1.0).toFloat().coerceIn(0.6f, 1.8f)
+                        applySpeedPitch()
+                        result.success(true)
+                    }
+                    "setEnabled" -> {
+                        fxEnabled = call.argument<Boolean>("enabled") ?: true
+                        eq?.enabled = fxEnabled
+                        bass?.enabled = fxEnabled
+                        virt?.enabled = fxEnabled
+                        reverb?.enabled = fxEnabled
+                        loud?.enabled = fxEnabled
+                        startOrStopPanLoop()
+                        result.success(true)
+                    }
+                    "setBass" -> {
+                        val strength = (call.argument<Int>("strength") ?: 0).coerceIn(0, 1000)
+                        bass?.setStrength(strength.toShort())
+                        result.success(true)
+                    }
+                    "setVirtualizer" -> {
+                        val strength = (call.argument<Int>("strength") ?: 0).coerceIn(0, 1000)
+                        virt?.setStrength(strength.toShort())
+                        result.success(true)
+                    }
+                    "setReverb" -> {
+                        val preset = (call.argument<Int>("preset") ?: 0).coerceIn(0, 6)
+                        reverb?.preset = preset.toShort()
+                        result.success(true)
+                    }
+                    "setLoudness" -> {
+                        val gainMb = (call.argument<Int>("gainMb") ?: 0).coerceIn(0, 1200)
+                        loud?.setTargetGain(gainMb)
+                        result.success(true)
+                    }
+                    "setBandLevel" -> {
+                        val band = (call.argument<Int>("band") ?: 0).toShort()
+                        val level = (call.argument<Int>("level") ?: 0).toShort()
+                        eq?.setBandLevel(band, level)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.success(false)
+            }
+        }
+    }
+
+    private fun startOrStopPanLoop() {
+        panHandler.removeCallbacks(panRunnable)
+        val p = nativePlayer
+        if (p != null && spatialMode != "Off" && fxEnabled) {
+            panHandler.post(panRunnable)
+        } else if (p != null) {
+            try { p.setVolume(1.0f, 1.0f) } catch (_: Exception) {}
+        }
+    }
+
+    private fun stopPanLoop() {
+        panHandler.removeCallbacks(panRunnable)
+    }
+
+    private fun applySpeedPitch() {
+        val p = nativePlayer ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val params = PlaybackParams()
+                params.speed = currentSpeed
+                params.pitch = currentPitch
+                p.playbackParams = params
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun playNativeFile(path: String, startPosMs: Int) {
+        releaseNativePlayer()
+        try {
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .build()
+            )
+            mp.setDataSource(path)
+            mp.setOnCompletionListener {
+                runOnUiThread {
+                    fxChannel?.invokeMethod("onNativeComplete", null)
                 }
             }
+            mp.prepare()
+            if (startPosMs > 0) {
+                mp.seekTo(startPosMs)
+            }
+            attachEffects(mp.audioSessionId)
+            nativePlayer = mp
+            mp.start()
+            applySpeedPitch()
+            startOrStopPanLoop()
+        } catch (_: Exception) {
+            releaseNativePlayer()
+        }
+    }
+
+    private fun releaseNativePlayer() {
+        stopPanLoop()
+        try { nativePlayer?.stop() } catch (_: Exception) {}
+        try { nativePlayer?.release() } catch (_: Exception) {}
+        nativePlayer = null
     }
 
     private fun releaseEffects() {
@@ -124,19 +285,19 @@ class MainActivity : AudioServiceActivity() {
         releaseEffects()
         currentSessionId = sessionId
         try {
-            eq = Equalizer(0, sessionId).apply { enabled = true }
+            eq = Equalizer(0, sessionId).apply { enabled = fxEnabled }
         } catch (_: Exception) {}
         try {
-            bass = BassBoost(0, sessionId).apply { enabled = true }
+            bass = BassBoost(0, sessionId).apply { enabled = fxEnabled }
         } catch (_: Exception) {}
         try {
-            virt = Virtualizer(0, sessionId).apply { enabled = true }
+            virt = Virtualizer(0, sessionId).apply { enabled = fxEnabled }
         } catch (_: Exception) {}
         try {
-            reverb = PresetReverb(0, sessionId).apply { enabled = true }
+            reverb = PresetReverb(0, sessionId).apply { enabled = fxEnabled }
         } catch (_: Exception) {}
         try {
-            loud = LoudnessEnhancer(sessionId).apply { enabled = true }
+            loud = LoudnessEnhancer(sessionId).apply { enabled = fxEnabled }
         } catch (_: Exception) {}
     }
 
@@ -156,6 +317,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        releaseNativePlayer()
         releaseEffects()
         super.onDestroy()
     }

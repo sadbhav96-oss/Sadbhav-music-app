@@ -46,6 +46,12 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _initData();
+    AudioFxSettings.instance.onNativeTrackFinished = () {
+      if (_activeQueue.isNotEmpty) {
+        final next = (_activeIndex + 1) % _activeQueue.length;
+        _playQueue(_activeQueue, next);
+      }
+    };
     AudioFxSettings.instance.loadAndAttach(_player);
     _player.currentIndexStream.listen((i) {
       if (i != null && mounted) setState(() => _activeIndex = i);
@@ -176,7 +182,15 @@ class _HomeScreenState extends State<HomeScreen> {
         .toList();
 
     await _player.setAudioSources(sources, initialIndex: startIndex);
-    await _player.play();
+    final selectedSong = queue[startIndex];
+    AudioFxSettings.instance.currentPath = selectedSong.path;
+    if (AudioFxSettings.instance.enabled &&
+        AudioFxSettings.instance.spatialMode != 'Off') {
+      await AudioFxSettings.instance.playWithEngine(_player, selectedSong.path);
+    } else {
+      await AudioFxSettings.instance.stopNativeIfActive();
+      await _player.play();
+    }
   }
 
   Future<void> _toggleFavorite(Song song) async {

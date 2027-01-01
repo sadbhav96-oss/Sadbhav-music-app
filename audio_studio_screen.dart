@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
@@ -19,18 +18,25 @@ class AudioFxSettings {
   double pitch = 1.0;
   String eqPreset = 'Atmos-Style';
   String spatialMode = 'Off'; // Off, 8D, 12D, 16D, 24D, 32D
+  bool nativeActive = false;
+  String? currentPath;
   List<int> freqs = [60, 230, 910, 3600, 14000];
   int minDb = -1500;
   int maxDb = 1500;
   List<int> bandLevels = [350, 180, 0, 240, 320];
 
-  Timer? _motionTimer;
-  double _phase = 0.0;
+  VoidCallback? onNativeTrackFinished;
 
   static final AudioFxSettings instance = AudioFxSettings._();
   AudioFxSettings._();
 
   Future<void> loadAndAttach(AudioPlayer player) async {
+    _ch.setMethodCallHandler((call) async {
+      if (call.method == 'onNativeComplete') {
+        onNativeTrackFinished?.call();
+      }
+    });
+
     final prefs = await SharedPreferences.getInstance();
     enabled = prefs.getBool('fx_enabled') ?? true;
     autoSpatial = prefs.getBool('fx_spatial') ?? true;
@@ -55,11 +61,25 @@ class AudioFxSettings {
     await applyAll(player);
 
     player.androidAudioSessionIdStream.listen((id) async {
-      if (id != null && id > 0) {
+      if (!nativeActive && id != null && id > 0) {
         await _attachSession(id);
         await applyAll(player);
       }
     });
+  }
+
+  void _readBandMap(dynamic res) {
+    if (res is Map) {
+      minDb = (res['minDb'] as int?) ?? -1500;
+      maxDb = (res['maxDb'] as int?) ?? 1500;
+      final rawFreqs = res['freqs'];
+      if (rawFreqs is List && rawFreqs.isNotEmpty) {
+        freqs = rawFreqs.map((e) => (e as int)).toList();
+        if (bandLevels.length != freqs.length) {
+          bandLevels = List<int>.filled(freqs.length, 0);
+        }
+      }
+    }
   }
 
   Future<void> _attachSession(int sessionId) async {
@@ -67,17 +87,7 @@ class AudioFxSettings {
       final res = await _ch.invokeMethod<dynamic>('attachSession', {
         'sessionId': sessionId,
       });
-      if (res is Map) {
-        minDb = (res['minDb'] as int?) ?? -1500;
-        maxDb = (res['maxDb'] as int?) ?? 1500;
-        final rawFreqs = res['freqs'];
-        if (rawFreqs is List && rawFreqs.isNotEmpty) {
-          freqs = rawFreqs.map((e) => (e as int)).toList();
-          if (bandLevels.length != freqs.length) {
-            bandLevels = List<int>.filled(freqs.length, 0);
-          }
-        }
-      }
+      _readBandMap(res);
     } catch (_) {}
   }
 
@@ -99,77 +109,70 @@ class AudioFxSettings {
     );
   }
 
-  void _updateMotionTimer() {
-    _motionTimer?.cancel();
-    _motionTimer = null;
-    if (!enabled || spatialMode == 'Off') return;
-
-    final double step;
-    final int depth;
-    final int eqSweep;
-    switch (spatialMode) {
-      case '8D':
-        step = 0.22;
-        depth = 420;
-        eqSweep = 220;
-        break;
-      case '12D':
-        step = 0.28;
-        depth = 520;
-        eqSweep = 280;
-        break;
-      case '16D':
-        step = 0.34;
-        depth = 600;
-        eqSweep = 340;
-        break;
-      case '24D':
-        step = 0.42;
-        depth = 680;
-        eqSweep = 400;
-        break;
-      case '32D':
-        step = 0.50;
-        depth = 760;
-        eqSweep = 450;
-        break;
-      default:
-        return;
+  Future<void> playWithEngine(
+    AudioPlayer player,
+    String path, {
+    int startMs = 0,
+  }) async {
+    currentPath = path;
+    if (enabled && spatialMode != 'Off') {
+      nativeActive = true;
+      await player.pause();
+      final res = await _ch.invokeMethod<dynamic>('nativePlay', {
+        'path': path,
+        'positionMs': startMs,
+      });
+      _readBandMap(res);
+      await applyAll(player);
+    } else if (nativeActive) {
+      nativeActive = false;
+      await _ch.invokeMethod('nativeStop');
     }
+  }
 
-    _motionTimer = Timer.periodic(const Duration(milliseconds: 140), (_) async {
-      if (!enabled || spatialMode == 'Off') return;
-      _phase += step;
-      final waveA = (math.sin(_phase) + 1.0) / 2.0; // 0..1
-      final waveB = (math.cos(_phase * 0.7) + 1.0) / 2.0; // 0..1
+  Future<void> stopNativeIfActive() async {
+    if (nativeActive) {
+      nativeActive = false;
+      await _ch.invokeMethod('nativeStop');
+    }
+  }
 
-      final virtTarget = (300 + waveA * depth).round().clamp(0, 1000);
-      final bassTarget =
-          (bass + ((waveB - 0.5) * 260)).round().clamp(0, 1000);
-
-      try {
-        await _ch.invokeMethod('setVirtualizer', {'strength': virtTarget});
-        await _ch.invokeMethod('setBass', {'strength': bassTarget});
-        if (bandLevels.length >= 2) {
-          final last = bandLevels.length - 1;
-          final lowOffset = ((waveA - 0.5) * eqSweep).round();
-          final hiOffset = ((0.5 - waveA) * eqSweep).round();
-          await _ch.invokeMethod('setBandLevel', {
-            'band': 0,
-            'level': (bandLevels[0] + lowOffset).clamp(minDb, maxDb),
+  Future<void> syncModeSwitch(AudioPlayer player) async {
+    try {
+      await _ch.invokeMethod('setSpatialMode', {'mode': spatialMode});
+      final path = currentPath;
+      if (enabled && spatialMode != 'Off') {
+        if (!nativeActive && path != null && path.isNotEmpty) {
+          final pos = player.position.inMilliseconds;
+          await player.pause();
+          nativeActive = true;
+          final res = await _ch.invokeMethod<dynamic>('nativePlay', {
+            'path': path,
+            'positionMs': pos,
           });
-          await _ch.invokeMethod('setBandLevel', {
-            'band': last,
-            'level': (bandLevels[last] + hiOffset).clamp(minDb, maxDb),
-          });
+          _readBandMap(res);
         }
-      } catch (_) {}
-    });
+      } else if (nativeActive) {
+        final posMs =
+            await _ch.invokeMethod<int>('nativeStop') ?? 0;
+        nativeActive = false;
+        if (posMs > 0) {
+          await player.seek(Duration(milliseconds: posMs));
+        }
+        await player.play();
+      }
+      await applyAll(player);
+    } catch (_) {}
   }
 
   Future<void> applyAll(AudioPlayer? player) async {
     try {
       await _ch.invokeMethod('setEnabled', {'enabled': enabled});
+      await _ch.invokeMethod('setSpatialMode', {'mode': spatialMode});
+      await _ch.invokeMethod('setSpeedPitch', {
+        'speed': speed,
+        'pitch': pitch,
+      });
       if (enabled) {
         await _ch.invokeMethod('setBass', {'strength': bass});
         await _ch.invokeMethod('setVirtualizer', {'strength': virtualizer});
@@ -182,11 +185,10 @@ class AudioFxSettings {
           });
         }
       }
-      if (player != null) {
+      if (player != null && !nativeActive) {
         await player.setSpeed(speed);
         await player.setPitch(pitch);
       }
-      _updateMotionTimer();
     } catch (_) {}
   }
 }
@@ -269,6 +271,7 @@ class _AudioStudioScreenState extends State<AudioStudioScreen> {
       fx.virtualizer = 0;
       fx.loudnessMb = 0;
       fx.reverbPreset = 0;
+      fx.syncModeSwitch(widget.player);
     }
     _applyAndSave();
   }
@@ -313,8 +316,46 @@ class _AudioStudioScreenState extends State<AudioStudioScreen> {
               value: fx.enabled,
               onChanged: (v) {
                 fx.enabled = v;
+                fx.syncModeSwitch(widget.player);
                 _applyAndSave();
               },
+            ),
+          ),
+          const SizedBox(height: 12),
+          _card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'REAL 8D / 12D / 16D / 24D / 32D Spinning',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'True Left ↔ Right circular stereo panning on headphones across every song',
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _spatialModes.map((mode) {
+                    final sel = fx.spatialMode == mode;
+                    return ChoiceChip(
+                      label: Text(mode == 'Off' ? 'Off' : '$mode Audio'),
+                      selected: sel,
+                      selectedColor: AppColors.primary.withValues(alpha: 0.45),
+                      onSelected: (_) {
+                        fx.enabled = true;
+                        fx.spatialMode = mode;
+                        setState(() {});
+                        fx.syncModeSwitch(widget.player);
+                        fx.save();
+                      },
+                    );
+                  }).toList(),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),
@@ -355,46 +396,6 @@ class _AudioStudioScreenState extends State<AudioStudioScreen> {
                       },
                     ),
                   ],
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Uses Android native AudioEffect processing on every song automatically. If your phone has Dolby Atmos in Settings, turn it on too.',
-                  style: TextStyle(color: AppColors.textMuted, fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          _card(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '8D / 12D / 16D / 24D / 32D Motion',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Global real-time spatial width, bass depth & shimmer sweep on every song',
-                  style: TextStyle(color: AppColors.textMuted, fontSize: 11),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: _spatialModes.map((mode) {
-                    final sel = fx.spatialMode == mode;
-                    return ChoiceChip(
-                      label: Text(mode == 'Off' ? 'Off' : '$mode Audio'),
-                      selected: sel,
-                      selectedColor: AppColors.primary.withValues(alpha: 0.45),
-                      onSelected: (_) {
-                        fx.enabled = true;
-                        fx.spatialMode = mode;
-                        _applyAndSave();
-                      },
-                    );
-                  }).toList(),
                 ),
               ],
             ),
