@@ -309,6 +309,10 @@ class MainActivity : AudioServiceActivity() {
         return PendingIntent.getBroadcast(this, reqCode, intent, flags)
     }
 
+    private fun resId(name: String, type: String): Int {
+        return resources.getIdentifier(name, type, packageName)
+    }
+
     private fun formatTimeMs(ms: Long): String {
         val totalSec = (ms / 1000L).coerceAtLeast(0L)
         val m = totalSec / 60L
@@ -403,35 +407,35 @@ class MainActivity : AudioServiceActivity() {
         val toggleIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         val maxSec = (duration / 1000L).toInt().coerceAtLeast(1)
         val curSec = (position / 1000L).toInt().coerceIn(0, maxSec)
-        val bgRes = if (isPlaying) R.drawable.sadbhav_notif_bg_playing else R.drawable.sadbhav_notif_bg_paused
+        val bgRes = if (isPlaying) resId("sadbhav_notif_bg_playing", "drawable") else resId("sadbhav_notif_bg_paused", "drawable")
         val statusText = if (isPlaying) "Playing • $currentArtist" else "Paused • $currentArtist"
         val roundedArt = currentArt?.let { roundBitmap(it) }
 
-        val collapsed = RemoteViews(packageName, R.layout.sadbhav_notif_collapsed).apply {
-            setInt(R.id.root_c, "setBackgroundResource", bgRes)
-            setTextViewText(R.id.tv_title_c, currentTitle)
-            setTextViewText(R.id.tv_artist_c, statusText)
-            setImageViewResource(R.id.btn_play_c, toggleIcon)
-            roundedArt?.let { setImageViewBitmap(R.id.iv_art_c, it) }
-            setOnClickPendingIntent(R.id.btn_prev_c, makeActionPendingIntent(actPrev, 901))
-            setOnClickPendingIntent(R.id.btn_play_c, makeActionPendingIntent(actToggle, 902))
-            setOnClickPendingIntent(R.id.btn_next_c, makeActionPendingIntent(actNext, 903))
+        val collapsed = RemoteViews(packageName, resId("sadbhav_notif_collapsed", "layout")).apply {
+            setInt(resId("root_c", "id"), "setBackgroundResource", bgRes)
+            setTextViewText(resId("tv_title_c", "id"), currentTitle)
+            setTextViewText(resId("tv_artist_c", "id"), statusText)
+            setImageViewResource(resId("btn_play_c", "id"), toggleIcon)
+            roundedArt?.let { setImageViewBitmap(resId("iv_art_c", "id"), it) }
+            setOnClickPendingIntent(resId("btn_prev_c", "id"), makeActionPendingIntent(actPrev, 901))
+            setOnClickPendingIntent(resId("btn_play_c", "id"), makeActionPendingIntent(actToggle, 902))
+            setOnClickPendingIntent(resId("btn_next_c", "id"), makeActionPendingIntent(actNext, 903))
         }
 
-        val expanded = RemoteViews(packageName, R.layout.sadbhav_notif_expanded).apply {
-            setInt(R.id.root_e, "setBackgroundResource", bgRes)
-            setTextViewText(R.id.tv_title, currentTitle)
-            setTextViewText(R.id.tv_artist, statusText)
-            setTextViewText(R.id.tv_pos, formatTimeMs(position))
-            setTextViewText(R.id.tv_dur, formatTimeMs(duration))
-            setProgressBar(R.id.pb_progress, maxSec, curSec, false)
-            setImageViewResource(R.id.btn_play, toggleIcon)
-            roundedArt?.let { setImageViewBitmap(R.id.iv_art, it) }
-            setOnClickPendingIntent(R.id.btn_prev, makeActionPendingIntent(actPrev, 901))
-            setOnClickPendingIntent(R.id.btn_play, makeActionPendingIntent(actToggle, 902))
-            setOnClickPendingIntent(R.id.btn_next, makeActionPendingIntent(actNext, 903))
-            setOnClickPendingIntent(R.id.btn_output, makeActionPendingIntent(actOutput, 904))
-            setOnClickPendingIntent(R.id.btn_close, makeActionPendingIntent(actClose, 905))
+        val expanded = RemoteViews(packageName, resId("sadbhav_notif_expanded", "layout")).apply {
+            setInt(resId("root_e", "id"), "setBackgroundResource", bgRes)
+            setTextViewText(resId("tv_title", "id"), currentTitle)
+            setTextViewText(resId("tv_artist", "id"), statusText)
+            setTextViewText(resId("tv_pos", "id"), formatTimeMs(position))
+            setTextViewText(resId("tv_dur", "id"), formatTimeMs(duration))
+            setProgressBar(resId("pb_progress", "id"), maxSec, curSec, false)
+            setImageViewResource(resId("btn_play", "id"), toggleIcon)
+            roundedArt?.let { setImageViewBitmap(resId("iv_art", "id"), it) }
+            setOnClickPendingIntent(resId("btn_prev", "id"), makeActionPendingIntent(actPrev, 901))
+            setOnClickPendingIntent(resId("btn_play", "id"), makeActionPendingIntent(actToggle, 902))
+            setOnClickPendingIntent(resId("btn_next", "id"), makeActionPendingIntent(actNext, 903))
+            setOnClickPendingIntent(resId("btn_output", "id"), makeActionPendingIntent(actOutput, 904))
+            setOnClickPendingIntent(resId("btn_close", "id"), makeActionPendingIntent(actClose, 905))
         }
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
