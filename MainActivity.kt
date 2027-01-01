@@ -2,6 +2,11 @@ package com.purpleplayer.purple_player
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.PresetReverb
+import android.media.audiofx.Virtualizer
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -12,9 +17,17 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : AudioServiceActivity() {
-    private val channelName = "com.purpleplayer/media_scanner"
+    private val mediaChannelName = "com.purpleplayer/media_scanner"
+    private val fxChannelName = "com.purpleplayer/audio_fx"
     private val reqAudio = 4102
     private var pendingResult: MethodChannel.Result? = null
+
+    private var currentSessionId: Int = -1
+    private var eq: Equalizer? = null
+    private var bass: BassBoost? = null
+    private var virt: Virtualizer? = null
+    private var reverb: PresetReverb? = null
+    private var loud: LoudnessEnhancer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,7 +38,8 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, mediaChannelName)
             .setMethodCallHandler { call, result ->
                 if (call.method == "scanAudio") {
                     if (hasAudioPermission()) {
@@ -38,6 +52,112 @@ class MainActivity : AudioServiceActivity() {
                     result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, fxChannelName)
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "attachSession" -> {
+                            val sid = call.argument<Int>("sessionId") ?: 0
+                            attachEffects(sid)
+                            result.success(getBandInfo())
+                        }
+                        "setEnabled" -> {
+                            val on = call.argument<Boolean>("enabled") ?: true
+                            eq?.enabled = on
+                            bass?.enabled = on
+                            virt?.enabled = on
+                            reverb?.enabled = on
+                            loud?.enabled = on
+                            result.success(true)
+                        }
+                        "setBass" -> {
+                            val strength = (call.argument<Int>("strength") ?: 0).coerceIn(0, 1000)
+                            bass?.setStrength(strength.toShort())
+                            result.success(true)
+                        }
+                        "setVirtualizer" -> {
+                            val strength = (call.argument<Int>("strength") ?: 0).coerceIn(0, 1000)
+                            virt?.setStrength(strength.toShort())
+                            result.success(true)
+                        }
+                        "setReverb" -> {
+                            val preset = (call.argument<Int>("preset") ?: 0).coerceIn(0, 6)
+                            reverb?.preset = preset.toShort()
+                            result.success(true)
+                        }
+                        "setLoudness" -> {
+                            val gainMb = (call.argument<Int>("gainMb") ?: 0).coerceIn(0, 1200)
+                            loud?.setTargetGain(gainMb)
+                            result.success(true)
+                        }
+                        "setBandLevel" -> {
+                            val band = (call.argument<Int>("band") ?: 0).toShort()
+                            val level = (call.argument<Int>("level") ?: 0).toShort()
+                            eq?.setBandLevel(band, level)
+                            result.success(true)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.success(false)
+                }
+            }
+    }
+
+    private fun releaseEffects() {
+        try { eq?.release() } catch (_: Exception) {}
+        try { bass?.release() } catch (_: Exception) {}
+        try { virt?.release() } catch (_: Exception) {}
+        try { reverb?.release() } catch (_: Exception) {}
+        try { loud?.release() } catch (_: Exception) {}
+        eq = null
+        bass = null
+        virt = null
+        reverb = null
+        loud = null
+    }
+
+    private fun attachEffects(sessionId: Int) {
+        if (sessionId <= 0) return
+        if (sessionId == currentSessionId && eq != null) return
+        releaseEffects()
+        currentSessionId = sessionId
+        try {
+            eq = Equalizer(0, sessionId).apply { enabled = true }
+        } catch (_: Exception) {}
+        try {
+            bass = BassBoost(0, sessionId).apply { enabled = true }
+        } catch (_: Exception) {}
+        try {
+            virt = Virtualizer(0, sessionId).apply { enabled = true }
+        } catch (_: Exception) {}
+        try {
+            reverb = PresetReverb(0, sessionId).apply { enabled = true }
+        } catch (_: Exception) {}
+        try {
+            loud = LoudnessEnhancer(sessionId).apply { enabled = true }
+        } catch (_: Exception) {}
+    }
+
+    private fun getBandInfo(): HashMap<String, Any> {
+        val map = HashMap<String, Any>()
+        val e = eq ?: return map
+        val range = e.bandLevelRange
+        val count = e.numberOfBands.toInt()
+        val freqs = ArrayList<Int>()
+        for (i in 0 until count) {
+            freqs.add(e.getCenterFreq(i.toShort()) / 1000)
+        }
+        map["minDb"] = range[0].toInt()
+        map["maxDb"] = range[1].toInt()
+        map["freqs"] = freqs
+        return map
+    }
+
+    override fun onDestroy() {
+        releaseEffects()
+        super.onDestroy()
     }
 
     private fun audioPermission(): String {

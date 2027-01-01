@@ -46,6 +46,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _initData();
+    AudioFxSettings.instance.loadAndAttach(_player);
     _player.currentIndexStream.listen((i) {
       if (i != null && mounted) setState(() => _activeIndex = i);
     });
@@ -376,7 +377,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const AudioStudioScreen()),
+                MaterialPageRoute(builder: (_) => AudioStudioScreen(player: _player)),
               );
             },
           ),
