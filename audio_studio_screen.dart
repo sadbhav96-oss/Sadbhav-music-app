@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
@@ -16,10 +18,14 @@ class AudioFxSettings {
   double speed = 1.0;
   double pitch = 1.0;
   String eqPreset = 'Atmos-Style';
+  String spatialMode = 'Off'; // Off, 8D, 12D, 16D, 24D, 32D
   List<int> freqs = [60, 230, 910, 3600, 14000];
   int minDb = -1500;
   int maxDb = 1500;
   List<int> bandLevels = [350, 180, 0, 240, 320];
+
+  Timer? _motionTimer;
+  double _phase = 0.0;
 
   static final AudioFxSettings instance = AudioFxSettings._();
   AudioFxSettings._();
@@ -35,6 +41,7 @@ class AudioFxSettings {
     speed = prefs.getDouble('fx_speed') ?? 1.0;
     pitch = prefs.getDouble('fx_pitch') ?? 1.0;
     eqPreset = prefs.getString('fx_eq_preset') ?? 'Atmos-Style';
+    spatialMode = prefs.getString('fx_spatial_mode') ?? 'Off';
 
     final savedBands = prefs.getStringList('fx_bands');
     if (savedBands != null && savedBands.isNotEmpty) {
@@ -85,10 +92,79 @@ class AudioFxSettings {
     await prefs.setDouble('fx_speed', speed);
     await prefs.setDouble('fx_pitch', pitch);
     await prefs.setString('fx_eq_preset', eqPreset);
+    await prefs.setString('fx_spatial_mode', spatialMode);
     await prefs.setStringList(
       'fx_bands',
       bandLevels.map((e) => e.toString()).toList(),
     );
+  }
+
+  void _updateMotionTimer() {
+    _motionTimer?.cancel();
+    _motionTimer = null;
+    if (!enabled || spatialMode == 'Off') return;
+
+    final double step;
+    final int depth;
+    final int eqSweep;
+    switch (spatialMode) {
+      case '8D':
+        step = 0.22;
+        depth = 420;
+        eqSweep = 220;
+        break;
+      case '12D':
+        step = 0.28;
+        depth = 520;
+        eqSweep = 280;
+        break;
+      case '16D':
+        step = 0.34;
+        depth = 600;
+        eqSweep = 340;
+        break;
+      case '24D':
+        step = 0.42;
+        depth = 680;
+        eqSweep = 400;
+        break;
+      case '32D':
+        step = 0.50;
+        depth = 760;
+        eqSweep = 450;
+        break;
+      default:
+        return;
+    }
+
+    _motionTimer = Timer.periodic(const Duration(milliseconds: 140), (_) async {
+      if (!enabled || spatialMode == 'Off') return;
+      _phase += step;
+      final waveA = (math.sin(_phase) + 1.0) / 2.0; // 0..1
+      final waveB = (math.cos(_phase * 0.7) + 1.0) / 2.0; // 0..1
+
+      final virtTarget = (300 + waveA * depth).round().clamp(0, 1000);
+      final bassTarget =
+          (bass + ((waveB - 0.5) * 260)).round().clamp(0, 1000);
+
+      try {
+        await _ch.invokeMethod('setVirtualizer', {'strength': virtTarget});
+        await _ch.invokeMethod('setBass', {'strength': bassTarget});
+        if (bandLevels.length >= 2) {
+          final last = bandLevels.length - 1;
+          final lowOffset = ((waveA - 0.5) * eqSweep).round();
+          final hiOffset = ((0.5 - waveA) * eqSweep).round();
+          await _ch.invokeMethod('setBandLevel', {
+            'band': 0,
+            'level': (bandLevels[0] + lowOffset).clamp(minDb, maxDb),
+          });
+          await _ch.invokeMethod('setBandLevel', {
+            'band': last,
+            'level': (bandLevels[last] + hiOffset).clamp(minDb, maxDb),
+          });
+        }
+      } catch (_) {}
+    });
   }
 
   Future<void> applyAll(AudioPlayer? player) async {
@@ -110,6 +186,7 @@ class AudioFxSettings {
         await player.setSpeed(speed);
         await player.setPitch(pitch);
       }
+      _updateMotionTimer();
     } catch (_) {}
   }
 }
@@ -137,6 +214,15 @@ class _AudioStudioScreenState extends State<AudioStudioScreen> {
     'Classical': [0.35, 0.18, 0.0, 0.22, 0.38],
   };
 
+  static const List<String> _spatialModes = [
+    'Off',
+    '8D',
+    '12D',
+    '16D',
+    '24D',
+    '32D',
+  ];
+
   static const List<String> _reverbs = [
     'Off',
     'Small Room',
@@ -148,7 +234,9 @@ class _AudioStudioScreenState extends State<AudioStudioScreen> {
   ];
 
   String _fmtFreq(int hz) {
-    if (hz >= 1000) return '${(hz / 1000).toStringAsFixed(hz % 1000 == 0 ? 0 : 1)}k';
+    if (hz >= 1000) {
+      return '${(hz / 1000).toStringAsFixed(hz % 1000 == 0 ? 0 : 1)}k';
+    }
     return '$hz';
   }
 
@@ -176,6 +264,7 @@ class _AudioStudioScreenState extends State<AudioStudioScreen> {
       fx.reverbPreset = 0;
     } else if (name == 'Flat') {
       fx.autoSpatial = false;
+      fx.spatialMode = 'Off';
       fx.bass = 0;
       fx.virtualizer = 0;
       fx.loudnessMb = 0;
@@ -269,8 +358,43 @@ class _AudioStudioScreenState extends State<AudioStudioScreen> {
                 ),
                 const SizedBox(height: 10),
                 const Text(
-                  'Note: Uses Android native AudioEffect processing on every song automatically. If your phone has built-in Dolby Atmos in Settings, turn it on too for hardware Dolby.',
+                  'Uses Android native AudioEffect processing on every song automatically. If your phone has Dolby Atmos in Settings, turn it on too.',
                   style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '8D / 12D / 16D / 24D / 32D Motion',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Global real-time spatial width, bass depth & shimmer sweep on every song',
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _spatialModes.map((mode) {
+                    final sel = fx.spatialMode == mode;
+                    return ChoiceChip(
+                      label: Text(mode == 'Off' ? 'Off' : '$mode Audio'),
+                      selected: sel,
+                      selectedColor: AppColors.primary.withValues(alpha: 0.45),
+                      onSelected: (_) {
+                        fx.enabled = true;
+                        fx.spatialMode = mode;
+                        _applyAndSave();
+                      },
+                    );
+                  }).toList(),
                 ),
               ],
             ),
