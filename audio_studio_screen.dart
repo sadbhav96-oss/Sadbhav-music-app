@@ -330,11 +330,7 @@ class _AudioStudioScreenState extends State<AudioStudioScreen> {
                   'REAL 8D / 12D / 16D / 24D / 32D Spinning',
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                 ),
-                const SizedBox(height: 4),
-                const Text(
-                  'True Left ↔ Right circular stereo panning on headphones across every song',
-                  style: TextStyle(color: AppColors.textMuted, fontSize: 11),
-                ),
+
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
