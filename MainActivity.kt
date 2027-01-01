@@ -312,7 +312,7 @@ class MainActivity : AudioServiceActivity() {
         val toggleLabel = if (isPlaying) "Pause" else "Play"
 
         builder
-            .setSmallIcon(applicationInfo.icon)
+            .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
             .setSubText("Sadbhav music")
