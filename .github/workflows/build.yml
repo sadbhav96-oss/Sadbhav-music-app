@@ -341,7 +341,7 @@ jobs:
               </LinearLayout>
           </LinearLayout>
           XMLEOF
-          echo "Added One UI 7 style wavy Black + Purple notification card layouts"
+          ls -la android/app/src/main/res/layout/ android/app/src/main/res/drawable/
 
       - name: Apply Sadbhav music custom icon
         run: |
@@ -352,7 +352,7 @@ jobs:
           done
           echo "Applied Sadbhav music custom icon"
 
-      - name: Disable failing release lint check
+      - name: Disable failing release lint check and resource shrinking
         run: |
           if [ -f android/app/build.gradle.kts ]; then
             cat << 'EOF' >> android/app/build.gradle.kts
@@ -362,6 +362,12 @@ jobs:
                   checkReleaseBuilds = false
                   abortOnError = false
               }
+              buildTypes {
+                  getByName("release") {
+                      isMinifyEnabled = false
+                      isShrinkResources = false
+                  }
+              }
           }
           EOF
           elif [ -f android/app/build.gradle ]; then
@@ -370,7 +376,13 @@ jobs:
           android {
               lintOptions {
                   checkReleaseBuilds false
-                  abortOnError = false
+                  abortOnError false
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      shrinkResources false
+                  }
               }
           }
           EOF
