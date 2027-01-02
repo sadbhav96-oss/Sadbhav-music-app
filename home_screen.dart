@@ -29,6 +29,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Song> _activeQueue = [];
   int _activeIndex = 0;
   int _tabIndex = 0;
+  final List<int> _tabHistory = [];
 
   bool _isSearching = false;
   String _searchQuery = '';
@@ -365,7 +366,31 @@ class _HomeScreenState extends State<HomeScreen> {
     final showBackFromFolder =
         _tabIndex == 1 && _selectedFolder != null && !_isSearching;
 
-    return Scaffold(
+    final canExitApp = !_isSearching &&
+        !(_tabIndex == 1 && _selectedFolder != null) &&
+        _tabHistory.isEmpty &&
+        _tabIndex == 0;
+
+    return PopScope(
+      canPop: canExitApp,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        setState(() {
+          if (_isSearching) {
+            _isSearching = false;
+            _searchQuery = '';
+          } else if (_tabIndex == 1 && _selectedFolder != null) {
+            _selectedFolder = null;
+          } else if (_tabHistory.isNotEmpty) {
+            _tabIndex = _tabHistory.removeLast();
+            if (_tabIndex != 1) _selectedFolder = null;
+          } else if (_tabIndex != 0) {
+            _tabIndex = 0;
+            _selectedFolder = null;
+          }
+        });
+      },
+      child: Scaffold(
       appBar: AppBar(
         leading: showBackFromFolder
             ? IconButton(
@@ -433,7 +458,11 @@ class _HomeScreenState extends State<HomeScreen> {
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) {
           setState(() {
-            _tabIndex = i;
+            if (i != _tabIndex) {
+              _tabHistory.add(_tabIndex);
+              if (_tabHistory.length > 20) _tabHistory.removeAt(0);
+              _tabIndex = i;
+            }
             if (i != 1) _selectedFolder = null;
           });
         },
@@ -447,6 +476,7 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(
               icon: Icon(Icons.queue_music_rounded), label: 'Playlists'),
         ],
+      ),
       ),
     );
   }
