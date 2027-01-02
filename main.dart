@@ -1,15 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 import 'screens/home_screen.dart';
 import 'theme.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'com.purpleplayer.app.audio',
-    androidNotificationChannelName: 'Sadbhav music Playback',
-    androidNotificationOngoing: true,
-  );
   runApp(const SadbhavMusicApp());
 }
 
