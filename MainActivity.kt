@@ -510,6 +510,11 @@ class MainActivity : AudioServiceActivity() {
     ) {
         lastIsPlaying = isPlaying
         val p = nativePlayer
+        // Normal mode (just_audio): DO NOT steal MediaSession focus from just_audio_background!
+        if (p == null) {
+            cancelNativeNotification()
+            return
+        }
         val session = ensureMediaSession()
         val duration = overrideDurationMs ?: (if (p != null) {
             try { p.duration.toLong().coerceAtLeast(0L) } catch (_: Exception) { lastDurationMs }
@@ -690,9 +695,57 @@ class MainActivity : AudioServiceActivity() {
                 )
         }
 
-        // Option 1: Let just_audio_background's native MediaStyle card be the ONLY notification
-        // (smooth 60fps buttons, finger-draggable seek bar, built-in Bluetooth output switcher, zero duplicate card).
+        // In 8D/Spatial nativePlayer mode, post a single smooth native MediaStyle card (VISIBILITY_PUBLIC)
         progressHandler.removeCallbacks(progressRunnable)
+        try {
+            val mediaStyle = Notification.MediaStyle()
+                .setMediaSession(session.sessionToken)
+                .setShowActionsInCompactView(0, 1, 2)
+            val nativeBuilder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(this, "com.purpleplayer.app.audio.v3")
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this)
+            }
+            nativeBuilder
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle(currentTitle)
+                .setContentText(currentArtist)
+                .setSubText("Sadbhav music")
+                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setContentIntent(contentPending)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setColor(0xFF8B5CF6.toInt())
+                .setOngoing(isPlaying)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setStyle(mediaStyle)
+                .addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.ic_media_previous,
+                        "Prev",
+                        makeActionPendingIntent(actPrev, 901)
+                    ).build()
+                )
+                .addAction(
+                    Notification.Action.Builder(
+                        toggleIcon,
+                        toggleLabel,
+                        makeActionPendingIntent(actToggle, 902)
+                    ).build()
+                )
+                .addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.ic_media_next,
+                        "Next",
+                        makeActionPendingIntent(actNext, 903)
+                    ).build()
+                )
+            roundedArt?.let { nativeBuilder.setLargeIcon(it) }
+            val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            mgr.notify(notifId, nativeBuilder.build())
+        } catch (_: Exception) {}
     }
 
     private fun cancelNativeNotification() {
