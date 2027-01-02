@@ -5,6 +5,9 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
+import android.content.pm.ServiceInfo
+import android.os.IBinder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -45,13 +48,13 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import kotlin.math.cos
 import kotlin.math.sin
 
-class MainActivity : AudioServiceActivity() {
+class MainActivity : FlutterActivity() {
     private val mediaChannelName = "com.purpleplayer/media_scanner"
     private val fxChannelName = "com.purpleplayer/audio_fx"
     private val reqAudio = 4102
@@ -313,7 +316,7 @@ class MainActivity : AudioServiceActivity() {
                 updateMediaSessionAndNotification(nativePlayer?.isPlaying == true)
             }
         })
-        session.isActive = true
+        session.isActive = false
         mediaSession = session
         return session
     }
@@ -544,7 +547,7 @@ class MainActivity : AudioServiceActivity() {
             )
             .build()
         session.setPlaybackState(state)
-        session.isActive = true
+        session.isActive = false
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -681,14 +684,28 @@ class MainActivity : AudioServiceActivity() {
                 )
         }
 
-        val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        try {
-            mgr.notify(notifId, builder.build())
-        } catch (_: Exception) {}
+        val notif = builder.build()
+        SadbhavMusicService.pendingNotification = notif
+        SadbhavMusicService.notifId = notifId
+        if (!SadbhavMusicService.isRunning) {
+            try {
+                ContextCompat.startForegroundService(
+                    this,
+                    Intent(this, SadbhavMusicService::class.java)
+                )
+            } catch (_: Exception) {
+                val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                try { mgr.notify(notifId, notif) } catch (_: Exception) {}
+            }
+        } else {
+            val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            try { mgr.notify(notifId, notif) } catch (_: Exception) {}
+        }
     }
 
     private fun cancelNativeNotification() {
         progressHandler.removeCallbacks(progressRunnable)
+        try { stopService(Intent(this, SadbhavMusicService::class.java)) } catch (_: Exception) {}
         val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         try { mgr.cancel(notifId) } catch (_: Exception) {}
         try {
@@ -1062,5 +1079,42 @@ class MainActivity : AudioServiceActivity() {
             }
         }
         return songs
+    }
+}
+
+
+class SadbhavMusicService : Service() {
+    companion object {
+        var pendingNotification: Notification? = null
+        var notifId: Int = 8102
+        var isRunning: Boolean = false
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val notif = pendingNotification
+        if (notif != null) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        notifId,
+                        notif,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    )
+                } else {
+                    startForeground(notifId, notif)
+                }
+                isRunning = true
+            } catch (_: Exception) {
+                isRunning = false
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        super.onDestroy()
     }
 }

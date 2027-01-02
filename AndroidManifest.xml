@@ -31,14 +31,9 @@
         </activity>
 
         <service
-            android:name="com.ryanheise.audioservice.AudioService"
+            android:name=".SadbhavMusicService"
             android:foregroundServiceType="mediaPlayback"
-            android:exported="true"
-            tools:ignore="Instantiatable">
-            <intent-filter>
-                <action android:name="android.media.browse.MediaBrowserService" />
-            </intent-filter>
-        </service>
+            android:exported="false" />
 
         <receiver
             android:name="com.ryanheise.audioservice.MediaButtonReceiver"
