@@ -45,13 +45,13 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import kotlin.math.cos
 import kotlin.math.sin
 
-class MainActivity : FlutterActivity() {
+class MainActivity : AudioServiceActivity() {
     private val mediaChannelName = "com.purpleplayer/media_scanner"
     private val fxChannelName = "com.purpleplayer/audio_fx"
     private val reqAudio = 4102
