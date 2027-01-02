@@ -256,7 +256,7 @@ class MainActivity : AudioServiceActivity() {
             }
             mgr.createNotificationChannel(ch)
             val lockCh = NotificationChannel(
-                "com.purpleplayer.app.audio.v2",
+                "com.purpleplayer.app.audio.v3",
                 "Sadbhav music Playback",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {

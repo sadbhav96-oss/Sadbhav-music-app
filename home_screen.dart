@@ -17,7 +17,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const MethodChannel _mediaChannel =
       MethodChannel('com.purpleplayer/media_scanner');
 
@@ -46,6 +46,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initData();
     AudioFxSettings.instance.onNotificationNext = () {
       AudioFxSettings.instance.switchTrack(_player, next: true);
@@ -348,7 +349,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _songs.isEmpty) {
+      _scanDeviceSongs(silent: true);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sleepTimer?.cancel();
     _player.dispose();
     super.dispose();
@@ -503,11 +512,27 @@ class _HomeScreenState extends State<HomeScreen> {
           _folderName(a).toLowerCase().compareTo(_folderName(b).toLowerCase()));
 
     if (folderKeys.isEmpty) {
-      return Center(
-        child: FilledButton.icon(
-          onPressed: () => _scanDeviceSongs(silent: false),
-          icon: const Icon(Icons.lock_open_rounded),
-          label: const Text('Allow music permission'),
+      return RefreshIndicator(
+        color: AppColors.accent,
+        onRefresh: () => _scanDeviceSongs(silent: false),
+        child: ListView(
+          children: const [
+            SizedBox(height: 160),
+            Center(
+              child: Text(
+                'No folders loaded yet',
+                style: TextStyle(color: AppColors.textMuted),
+              ),
+            ),
+            SizedBox(height: 8),
+            Center(
+              child: Text(
+                'Allow audio access when prompted, then pull down to refresh.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -555,12 +580,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Text(emptyText,
                       style: const TextStyle(color: AppColors.textMuted)),
                 ),
-                const SizedBox(height: 16),
-                Center(
-                  child: FilledButton.icon(
-                    onPressed: () => _scanDeviceSongs(silent: false),
-                    icon: const Icon(Icons.lock_open_rounded),
-                    label: const Text('Allow music permission'),
+                const SizedBox(height: 8),
+                const Center(
+                  child: Text(
+                    'Pull down to refresh after allowing permission.',
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 12),
                   ),
                 ),
               ],

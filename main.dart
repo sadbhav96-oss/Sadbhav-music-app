@@ -53,13 +53,14 @@ Future<void> main() async {
 
   try {
     await JustAudioBackground.init(
-      androidNotificationChannelId: 'com.purpleplayer.app.audio.v2',
+      androidNotificationChannelId: 'com.purpleplayer.app.audio.v3',
       androidNotificationChannelName: 'Sadbhav music Playback',
       androidNotificationChannelDescription:
-          'Lockscreen and playback controls for Sadbhav music',
-      androidNotificationOngoing: false,
-      androidStopForegroundOnPause: false,
+          'Playback and lockscreen controls for Sadbhav music',
+      androidNotificationOngoing: true,
+      androidStopForegroundOnPause: true,
       androidShowNotificationBadge: false,
+      androidNotificationIcon: 'mipmap/ic_launcher',
       notificationColor: const Color(0xFF8B5CF6),
     );
   } catch (e) {
