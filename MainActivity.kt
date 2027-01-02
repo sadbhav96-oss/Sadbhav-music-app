@@ -116,9 +116,9 @@ class MainActivity : FlutterActivity() {
                         if (lastDurationMs > 0L) lastDurationMs else Long.MAX_VALUE
                     )
                 }
-                wavePhase += 0.48
+                wavePhase += 0.85
                 updateMediaSessionAndNotification(true, lastDurationMs, pos)
-                progressHandler.postDelayed(this, 500L)
+                progressHandler.postDelayed(this, 1000L)
             }
         }
     }
@@ -151,6 +151,8 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     } else {
+                        val nextState = !lastIsPlaying
+                        updateMediaSessionAndNotification(nextState, lastDurationMs, lastPositionMs)
                         runOnUiThread {
                             fxChannel?.invokeMethod("onNotificationAction", "toggle")
                         }
@@ -381,12 +383,12 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun drawDivineWaveBar(fraction: Float, isPlaying: Boolean): Bitmap {
-        val w = 720
-        val h = 48
+        val w = 480
+        val h = 32
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val cy = h / 2f
-        val pad = 16f
+        val pad = 12f
         val usable = w - pad * 2f
         val thumbX = pad + usable * fraction.coerceIn(0f, 1f)
 
@@ -394,7 +396,7 @@ class MainActivity : FlutterActivity() {
         val trackPaint = Paint().apply {
             isAntiAlias = true
             color = Color.argb(95, 196, 181, 253)
-            strokeWidth = 5f
+            strokeWidth = 3.5f
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
         }
@@ -402,8 +404,8 @@ class MainActivity : FlutterActivity() {
 
         // Active left divine wavy shimmer path
         val wavePath = Path()
-        val amp = if (isPlaying) 8.5f else 0f
-        val freq = 0.068
+        val amp = if (isPlaying) 6.0f else 0f
+        val freq = 0.088
         val step = 3f
         wavePath.moveTo(pad, cy + (sin(pad * freq + wavePhase) * amp).toFloat())
         var x = pad + step
@@ -416,7 +418,7 @@ class MainActivity : FlutterActivity() {
         // Soft glowing aura under the wave
         val glowPaint = Paint().apply {
             isAntiAlias = true
-            strokeWidth = 11f
+            strokeWidth = 8f
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
@@ -436,7 +438,7 @@ class MainActivity : FlutterActivity() {
         // Crisp luminous core wave
         val wavePaint = Paint().apply {
             isAntiAlias = true
-            strokeWidth = 5.5f
+            strokeWidth = 4f
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
@@ -459,14 +461,14 @@ class MainActivity : FlutterActivity() {
             color = Color.argb(115, 233, 213, 255)
             style = Paint.Style.FILL
         }
-        canvas.drawCircle(thumbX, cy, 13.5f, haloPaint)
+        canvas.drawCircle(thumbX, cy, 9.5f, haloPaint)
 
         val thumbPaint = Paint().apply {
             isAntiAlias = true
             color = Color.rgb(255, 252, 245)
             style = Paint.Style.FILL
         }
-        canvas.drawCircle(thumbX, cy, 8.5f, thumbPaint)
+        canvas.drawCircle(thumbX, cy, 6.0f, thumbPaint)
 
         return bmp
     }
@@ -520,7 +522,7 @@ class MainActivity : FlutterActivity() {
 
         progressHandler.removeCallbacks(progressRunnable)
         if (isPlaying) {
-            progressHandler.postDelayed(progressRunnable, 500L)
+            progressHandler.postDelayed(progressRunnable, 1000L)
         }
 
         val metaBuilder = MediaMetadata.Builder()
