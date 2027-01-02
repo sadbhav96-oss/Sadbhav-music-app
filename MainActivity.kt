@@ -5,9 +5,6 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
-import android.content.pm.ServiceInfo
-import android.os.IBinder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -48,13 +45,13 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import kotlin.math.cos
 import kotlin.math.sin
 
-class MainActivity : FlutterActivity() {
+class MainActivity : AudioServiceActivity() {
     private val mediaChannelName = "com.purpleplayer/media_scanner"
     private val fxChannelName = "com.purpleplayer/audio_fx"
     private val reqAudio = 4102
@@ -93,8 +90,6 @@ class MainActivity : FlutterActivity() {
     private var currentArtist: String = "Offline Library"
     private var currentAlbum: String = "Offline Library"
     private var currentArt: Bitmap? = null
-    private var cachedRoundedArt: Bitmap? = null
-    private var cachedArtSource: Bitmap? = null
     private var currentArtPath: String? = null
     private var lastIsPlaying: Boolean = false
     private var lastDurationMs: Long = 0L
@@ -116,7 +111,7 @@ class MainActivity : FlutterActivity() {
                         if (lastDurationMs > 0L) lastDurationMs else Long.MAX_VALUE
                     )
                 }
-                wavePhase += 0.85
+                wavePhase += 0.95
                 updateMediaSessionAndNotification(true, lastDurationMs, pos)
                 progressHandler.postDelayed(this, 1000L)
             }
@@ -151,8 +146,6 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     } else {
-                        val nextState = !lastIsPlaying
-                        updateMediaSessionAndNotification(nextState, lastDurationMs, lastPositionMs)
                         runOnUiThread {
                             fxChannel?.invokeMethod("onNotificationAction", "toggle")
                         }
@@ -320,7 +313,7 @@ class MainActivity : FlutterActivity() {
                 updateMediaSessionAndNotification(nativePlayer?.isPlaying == true)
             }
         })
-        session.isActive = false
+        session.isActive = true
         mediaSession = session
         return session
     }
@@ -383,12 +376,12 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun drawDivineWaveBar(fraction: Float, isPlaying: Boolean): Bitmap {
-        val w = 480
-        val h = 32
+        val w = 720
+        val h = 48
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val cy = h / 2f
-        val pad = 12f
+        val pad = 16f
         val usable = w - pad * 2f
         val thumbX = pad + usable * fraction.coerceIn(0f, 1f)
 
@@ -396,7 +389,7 @@ class MainActivity : FlutterActivity() {
         val trackPaint = Paint().apply {
             isAntiAlias = true
             color = Color.argb(95, 196, 181, 253)
-            strokeWidth = 3.5f
+            strokeWidth = 5f
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
         }
@@ -404,8 +397,8 @@ class MainActivity : FlutterActivity() {
 
         // Active left divine wavy shimmer path
         val wavePath = Path()
-        val amp = if (isPlaying) 6.0f else 0f
-        val freq = 0.088
+        val amp = if (isPlaying) 8.5f else 0f
+        val freq = 0.068
         val step = 3f
         wavePath.moveTo(pad, cy + (sin(pad * freq + wavePhase) * amp).toFloat())
         var x = pad + step
@@ -418,7 +411,7 @@ class MainActivity : FlutterActivity() {
         // Soft glowing aura under the wave
         val glowPaint = Paint().apply {
             isAntiAlias = true
-            strokeWidth = 8f
+            strokeWidth = 11f
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
@@ -438,7 +431,7 @@ class MainActivity : FlutterActivity() {
         // Crisp luminous core wave
         val wavePaint = Paint().apply {
             isAntiAlias = true
-            strokeWidth = 4f
+            strokeWidth = 5.5f
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
@@ -461,14 +454,14 @@ class MainActivity : FlutterActivity() {
             color = Color.argb(115, 233, 213, 255)
             style = Paint.Style.FILL
         }
-        canvas.drawCircle(thumbX, cy, 9.5f, haloPaint)
+        canvas.drawCircle(thumbX, cy, 13.5f, haloPaint)
 
         val thumbPaint = Paint().apply {
             isAntiAlias = true
             color = Color.rgb(255, 252, 245)
             style = Paint.Style.FILL
         }
-        canvas.drawCircle(thumbX, cy, 6.0f, thumbPaint)
+        canvas.drawCircle(thumbX, cy, 8.5f, thumbPaint)
 
         return bmp
     }
@@ -521,9 +514,6 @@ class MainActivity : FlutterActivity() {
         lastUpdateRealtimeMs = System.currentTimeMillis()
 
         progressHandler.removeCallbacks(progressRunnable)
-        if (isPlaying) {
-            progressHandler.postDelayed(progressRunnable, 1000L)
-        }
 
         val metaBuilder = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
@@ -551,7 +541,7 @@ class MainActivity : FlutterActivity() {
             )
             .build()
         session.setPlaybackState(state)
-        session.isActive = false
+        session.isActive = true
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -570,11 +560,7 @@ class MainActivity : FlutterActivity() {
         val toggleLabel = if (isPlaying) "Pause" else "Play"
         val bgRes = if (isPlaying) resId("sadbhav_notif_bg_playing", "drawable") else resId("sadbhav_notif_bg_paused", "drawable")
         val statusText = if (isPlaying) "Playing • $currentArtist" else "Paused • $currentArtist"
-        if (cachedArtSource !== currentArt) {
-            cachedArtSource = currentArt
-            cachedRoundedArt = currentArt?.let { roundBitmap(it) }
-        }
-        val roundedArt = cachedRoundedArt
+        val roundedArt = currentArt?.let { roundBitmap(it) }
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, notifChannelId)
@@ -587,6 +573,7 @@ class MainActivity : FlutterActivity() {
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(currentTitle)
             .setContentText(statusText)
+            .setSubText("Sadbhav music")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setContentIntent(contentPending)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -594,7 +581,6 @@ class MainActivity : FlutterActivity() {
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            .setPriority(Notification.PRIORITY_HIGH)
 
         val collapsedId = resId("sadbhav_notif_collapsed", "layout")
         val expandedId = resId("sadbhav_notif_expanded", "layout")
@@ -658,7 +644,7 @@ class MainActivity : FlutterActivity() {
                     if (fwdE != 0) setOnClickPendingIntent(fwdE, makeActionPendingIntent(actFwd10, 907))
                 }
 
-                builder.setCustomContentView(expanded)
+                builder.setCustomContentView(collapsed)
                 builder.setCustomBigContentView(expanded)
                 usedCustom = true
             } catch (_: Exception) {
@@ -692,28 +678,13 @@ class MainActivity : FlutterActivity() {
                 )
         }
 
-        val notif = builder.build()
-        SadbhavMusicService.pendingNotification = notif
-        SadbhavMusicService.notifId = notifId
-        if (!SadbhavMusicService.isRunning) {
-            try {
-                ContextCompat.startForegroundService(
-                    this,
-                    Intent(this, SadbhavMusicService::class.java)
-                )
-            } catch (_: Exception) {
-                val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                try { mgr.notify(notifId, notif) } catch (_: Exception) {}
-            }
-        } else {
-            val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            try { mgr.notify(notifId, notif) } catch (_: Exception) {}
-        }
+        // Option 1: Let just_audio_background's native MediaStyle card be the ONLY notification
+        // (smooth 60fps buttons, finger-draggable seek bar, built-in Bluetooth output switcher, zero duplicate card).
+        progressHandler.removeCallbacks(progressRunnable)
     }
 
     private fun cancelNativeNotification() {
         progressHandler.removeCallbacks(progressRunnable)
-        try { stopService(Intent(this, SadbhavMusicService::class.java)) } catch (_: Exception) {}
         val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         try { mgr.cancel(notifId) } catch (_: Exception) {}
         try {
@@ -1087,42 +1058,5 @@ class MainActivity : FlutterActivity() {
             }
         }
         return songs
-    }
-}
-
-
-class SadbhavMusicService : Service() {
-    companion object {
-        var pendingNotification: Notification? = null
-        var notifId: Int = 8102
-        var isRunning: Boolean = false
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notif = pendingNotification
-        if (notif != null) {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        notifId,
-                        notif,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                    )
-                } else {
-                    startForeground(notifId, notif)
-                }
-                isRunning = true
-            } catch (_: Exception) {
-                isRunning = false
-            }
-        }
-        return START_NOT_STICKY
-    }
-
-    override fun onDestroy() {
-        isRunning = false
-        super.onDestroy()
     }
 }
