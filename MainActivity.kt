@@ -37,6 +37,12 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Path
+import android.graphics.Shader
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -91,6 +97,7 @@ class MainActivity : AudioServiceActivity() {
     private var receiverRegistered: Boolean = false
     private val progressHandler = Handler(Looper.getMainLooper())
     private var lastUpdateRealtimeMs: Long = 0L
+    private var wavePhase: Double = 0.0
 
     private val progressRunnable = object : Runnable {
         override fun run() {
@@ -104,6 +111,7 @@ class MainActivity : AudioServiceActivity() {
                         if (lastDurationMs > 0L) lastDurationMs else Long.MAX_VALUE
                     )
                 }
+                wavePhase += 0.95
                 updateMediaSessionAndNotification(true, lastDurationMs, pos)
                 progressHandler.postDelayed(this, 1000L)
             }
@@ -338,6 +346,126 @@ class MainActivity : AudioServiceActivity() {
         return resources.getIdentifier(name, type, packageName)
     }
 
+    private fun getActiveOutputLabel(): String {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val devs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                val bt = devs.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                }
+                if (bt != null) {
+                    val name = bt.productName?.toString()?.trim()
+                    if (!name.isNullOrEmpty()) "● $name" else "● Bluetooth audio"
+                } else {
+                    val wired = devs.firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+                    }
+                    if (wired != null) "● Headphones" else "● Phone speaker"
+                }
+            } else {
+                "● Phone speaker"
+            }
+        } catch (_: Exception) {
+            "● Phone speaker"
+        }
+    }
+
+    private fun drawDivineWaveBar(fraction: Float, isPlaying: Boolean): Bitmap {
+        val w = 720
+        val h = 48
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val cy = h / 2f
+        val pad = 16f
+        val usable = w - pad * 2f
+        val thumbX = pad + usable * fraction.coerceIn(0f, 1f)
+
+        // Inactive right track
+        val trackPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.argb(95, 196, 181, 253)
+            strokeWidth = 5f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawLine(thumbX, cy, w - pad, cy, trackPaint)
+
+        // Active left divine wavy shimmer path
+        val wavePath = Path()
+        val amp = if (isPlaying) 8.5f else 0f
+        val freq = 0.068
+        val step = 3f
+        wavePath.moveTo(pad, cy + (sin(pad * freq + wavePhase) * amp).toFloat())
+        var x = pad + step
+        while (x <= thumbX) {
+            val y = cy + (sin(x * freq + wavePhase) * amp).toFloat()
+            wavePath.lineTo(x, y)
+            x += step
+        }
+
+        // Soft glowing aura under the wave
+        val glowPaint = Paint().apply {
+            isAntiAlias = true
+            strokeWidth = 11f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            shader = LinearGradient(
+                pad, cy, thumbX.coerceAtLeast(pad + 1f), cy,
+                intArrayOf(
+                    Color.argb(85, 139, 92, 246),
+                    Color.argb(120, 192, 132, 252),
+                    Color.argb(110, 253, 230, 138)
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawPath(wavePath, glowPaint)
+
+        // Crisp luminous core wave
+        val wavePaint = Paint().apply {
+            isAntiAlias = true
+            strokeWidth = 5.5f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            shader = LinearGradient(
+                pad, cy, thumbX.coerceAtLeast(pad + 1f), cy,
+                intArrayOf(
+                    Color.rgb(168, 85, 247),
+                    Color.rgb(216, 180, 254),
+                    Color.rgb(254, 243, 199)
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawPath(wavePath, wavePaint)
+
+        // Glowing pearl thumb dot
+        val haloPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.argb(115, 233, 213, 255)
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(thumbX, cy, 13.5f, haloPaint)
+
+        val thumbPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.rgb(255, 252, 245)
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(thumbX, cy, 8.5f, thumbPaint)
+
+        return bmp
+    }
+
     private fun formatTimeMs(ms: Long): String {
         val totalSec = (ms / 1000L).coerceAtLeast(0L)
         val m = totalSec / 60L
@@ -493,8 +621,13 @@ class MainActivity : AudioServiceActivity() {
                     if (posE != 0) setTextViewText(posE, formatTimeMs(position))
                     val durE = resId("tv_dur", "id")
                     if (durE != 0) setTextViewText(durE, formatTimeMs(duration))
-                    val pbE = resId("pb_progress", "id")
-                    if (pbE != 0) setProgressBar(pbE, maxSec, curSec, false)
+                    val outNameE = resId("tv_output_name", "id")
+                    if (outNameE != 0) setTextViewText(outNameE, getActiveOutputLabel())
+                    val waveE = resId("iv_wave_bar", "id")
+                    if (waveE != 0) {
+                        val frac = if (duration > 0L) (position.toFloat() / duration.toFloat()) else 0f
+                        setImageViewBitmap(waveE, drawDivineWaveBar(frac, isPlaying))
+                    }
                     val playE = resId("btn_play", "id")
                     if (playE != 0) {
                         setImageViewResource(playE, toggleIcon)
