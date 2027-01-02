@@ -73,17 +73,17 @@ class _HomeScreenState extends State<HomeScreen> {
       _songs = songs;
       _playlists = playlists;
     });
-    await _scanDeviceSongs();
+    await _scanDeviceSongs(silent: true);
   }
 
-  Future<void> _scanDeviceSongs() async {
+  Future<void> _scanDeviceSongs({bool silent = false}) async {
     try {
       final result =
           await _mediaChannel.invokeMethod<List<dynamic>>('scanAudio');
       if (result == null) {
-        if (mounted) {
+        if (mounted && !silent) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Scanner returned null')),
+            const SnackBar(content: Text('Could not access music files yet')),
           );
         }
         return;
@@ -110,17 +110,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
       if (!mounted) return;
       if (scanned.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Scan returned 0 songs')),
-        );
+        if (!silent) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No audio files found on phone')),
+          );
+        }
         return;
       }
       setState(() => _songs = scanned);
       await _store.saveSongs(_songs);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || silent) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Scan error: $e')),
+        SnackBar(content: Text('Permission needed to load music')),
       );
     }
   }
@@ -503,9 +505,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (folderKeys.isEmpty) {
       return Center(
         child: FilledButton.icon(
-          onPressed: _scanDeviceSongs,
-          icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Scan phone music'),
+          onPressed: () => _scanDeviceSongs(silent: false),
+          icon: const Icon(Icons.lock_open_rounded),
+          label: const Text('Allow music permission'),
         ),
       );
     }
@@ -556,9 +558,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 16),
                 Center(
                   child: FilledButton.icon(
-                    onPressed: _scanDeviceSongs,
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Scan phone music'),
+                    onPressed: () => _scanDeviceSongs(silent: false),
+                    icon: const Icon(Icons.lock_open_rounded),
+                    label: const Text('Allow music permission'),
                   ),
                 ),
               ],

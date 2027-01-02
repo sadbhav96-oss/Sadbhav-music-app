@@ -255,6 +255,18 @@ class MainActivity : AudioServiceActivity() {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             mgr.createNotificationChannel(ch)
+            val lockCh = NotificationChannel(
+                "com.purpleplayer.app.audio.v2",
+                "Sadbhav music Playback",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Lockscreen and playback controls for Sadbhav music"
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            mgr.createNotificationChannel(lockCh)
         }
     }
 

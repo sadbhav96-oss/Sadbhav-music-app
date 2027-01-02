@@ -25,6 +25,8 @@ jobs:
           [ -f library_store.dart ] && mv library_store.dart lib/services/library_store.dart || true
           [ -f lrc_parser.dart ] && mv lrc_parser.dart lib/services/lrc_parser.dart || true
           [ -f home_screen.dart ] && mv home_screen.dart lib/screens/home_screen.dart || true
+          [ -f splash_screen.dart ] && mv splash_screen.dart lib/screens/splash_screen.dart || true
+          [ -f android_overlay/app_icon.png ] && cp android_overlay/app_icon.png assets/app_icon.png || true
           [ -f now_playing_screen.dart ] && mv now_playing_screen.dart lib/screens/now_playing_screen.dart || true
           [ -f audio_studio_screen.dart ] && mv audio_studio_screen.dart lib/screens/audio_studio_screen.dart || true
           [ -f studio.html ] && mv studio.html assets/studio.html || true
@@ -378,6 +380,9 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Auto-detect code bugs (flutter analyze)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build release APK
         run: flutter build apk --release
