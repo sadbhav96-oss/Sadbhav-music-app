@@ -90,6 +90,12 @@ class AudioFxSettings {
           onNotificationPrev?.call();
         } else if (action == 'toggle') {
           await togglePlayPause(player);
+        } else if (action == 'rew10') {
+          await skipSeconds(player, -10);
+          await pushNotificationMeta(player, isPlaying: nativeActive ? nativePlaying : player.playing);
+        } else if (action == 'fwd10') {
+          await skipSeconds(player, 10);
+          await pushNotificationMeta(player, isPlaying: nativeActive ? nativePlaying : player.playing);
         } else if (action == 'pause') {
           if (nativeActive) {
             nativePlaying = false;

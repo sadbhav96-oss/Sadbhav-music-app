@@ -76,6 +76,8 @@ class MainActivity : AudioServiceActivity() {
     private val actNext = "com.purpleplayer.ACTION_NEXT"
     private val actOutput = "com.purpleplayer.ACTION_OUTPUT"
     private val actClose = "com.purpleplayer.ACTION_CLOSE"
+    private val actRew10 = "com.purpleplayer.ACTION_REW10"
+    private val actFwd10 = "com.purpleplayer.ACTION_FWD10"
 
     private var mediaSession: MediaSession? = null
     private var currentTitle: String = "Sadbhav music"
@@ -142,6 +144,27 @@ class MainActivity : AudioServiceActivity() {
                     }
                 }
                 actOutput -> openAudioOutputSwitcher()
+                actRew10 -> {
+                    val p = nativePlayer
+                    if (p != null) {
+                        val target = (try { p.currentPosition - 10000 } catch (_: Exception) { 0 }).coerceAtLeast(0)
+                        try { p.seekTo(target) } catch (_: Exception) {}
+                        updateMediaSessionAndNotification(p.isPlaying, lastDurationMs, target.toLong())
+                    } else {
+                        runOnUiThread { fxChannel?.invokeMethod("onNotificationAction", "rew10") }
+                    }
+                }
+                actFwd10 -> {
+                    val p = nativePlayer
+                    if (p != null) {
+                        val dur = try { p.duration } catch (_: Exception) { Int.MAX_VALUE }
+                        val target = (try { p.currentPosition + 10000 } catch (_: Exception) { 0 }).coerceAtMost(dur)
+                        try { p.seekTo(target) } catch (_: Exception) {}
+                        updateMediaSessionAndNotification(p.isPlaying, lastDurationMs, target.toLong())
+                    } else {
+                        runOnUiThread { fxChannel?.invokeMethod("onNotificationAction", "fwd10") }
+                    }
+                }
                 actClose -> {
                     progressHandler.removeCallbacks(progressRunnable)
                     lastIsPlaying = false
@@ -235,6 +258,8 @@ class MainActivity : AudioServiceActivity() {
             addAction(actNext)
             addAction(actOutput)
             addAction(actClose)
+            addAction(actRew10)
+            addAction(actFwd10)
         }
         ContextCompat.registerReceiver(
             this,
@@ -483,8 +508,10 @@ class MainActivity : AudioServiceActivity() {
                     if (nextE != 0) setOnClickPendingIntent(nextE, makeActionPendingIntent(actNext, 903))
                     val outE = resId("btn_output", "id")
                     if (outE != 0) setOnClickPendingIntent(outE, makeActionPendingIntent(actOutput, 904))
-                    val closeE = resId("btn_close", "id")
-                    if (closeE != 0) setOnClickPendingIntent(closeE, makeActionPendingIntent(actClose, 905))
+                    val rewE = resId("btn_rew10", "id")
+                    if (rewE != 0) setOnClickPendingIntent(rewE, makeActionPendingIntent(actRew10, 906))
+                    val fwdE = resId("btn_fwd10", "id")
+                    if (fwdE != 0) setOnClickPendingIntent(fwdE, makeActionPendingIntent(actFwd10, 907))
                 }
 
                 builder.setCustomContentView(collapsed)
