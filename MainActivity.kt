@@ -93,6 +93,8 @@ class MainActivity : FlutterActivity() {
     private var currentArtist: String = "Offline Library"
     private var currentAlbum: String = "Offline Library"
     private var currentArt: Bitmap? = null
+    private var cachedRoundedArt: Bitmap? = null
+    private var cachedArtSource: Bitmap? = null
     private var currentArtPath: String? = null
     private var lastIsPlaying: Boolean = false
     private var lastDurationMs: Long = 0L
@@ -114,9 +116,9 @@ class MainActivity : FlutterActivity() {
                         if (lastDurationMs > 0L) lastDurationMs else Long.MAX_VALUE
                     )
                 }
-                wavePhase += 0.95
+                wavePhase += 0.48
                 updateMediaSessionAndNotification(true, lastDurationMs, pos)
-                progressHandler.postDelayed(this, 1000L)
+                progressHandler.postDelayed(this, 500L)
             }
         }
     }
@@ -518,7 +520,7 @@ class MainActivity : FlutterActivity() {
 
         progressHandler.removeCallbacks(progressRunnable)
         if (isPlaying) {
-            progressHandler.postDelayed(progressRunnable, 1000L)
+            progressHandler.postDelayed(progressRunnable, 500L)
         }
 
         val metaBuilder = MediaMetadata.Builder()
@@ -566,7 +568,11 @@ class MainActivity : FlutterActivity() {
         val toggleLabel = if (isPlaying) "Pause" else "Play"
         val bgRes = if (isPlaying) resId("sadbhav_notif_bg_playing", "drawable") else resId("sadbhav_notif_bg_paused", "drawable")
         val statusText = if (isPlaying) "Playing • $currentArtist" else "Paused • $currentArtist"
-        val roundedArt = currentArt?.let { roundBitmap(it) }
+        if (cachedArtSource !== currentArt) {
+            cachedArtSource = currentArt
+            cachedRoundedArt = currentArt?.let { roundBitmap(it) }
+        }
+        val roundedArt = cachedRoundedArt
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, notifChannelId)
@@ -579,7 +585,6 @@ class MainActivity : FlutterActivity() {
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(currentTitle)
             .setContentText(statusText)
-            .setSubText("Sadbhav music")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setContentIntent(contentPending)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -587,6 +592,7 @@ class MainActivity : FlutterActivity() {
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
+            .setPriority(Notification.PRIORITY_HIGH)
 
         val collapsedId = resId("sadbhav_notif_collapsed", "layout")
         val expandedId = resId("sadbhav_notif_expanded", "layout")
@@ -650,7 +656,7 @@ class MainActivity : FlutterActivity() {
                     if (fwdE != 0) setOnClickPendingIntent(fwdE, makeActionPendingIntent(actFwd10, 907))
                 }
 
-                builder.setCustomContentView(collapsed)
+                builder.setCustomContentView(expanded)
                 builder.setCustomBigContentView(expanded)
                 usedCustom = true
             } catch (_: Exception) {
