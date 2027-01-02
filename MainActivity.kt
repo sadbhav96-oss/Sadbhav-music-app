@@ -510,11 +510,7 @@ class MainActivity : AudioServiceActivity() {
     ) {
         lastIsPlaying = isPlaying
         val p = nativePlayer
-        // Normal mode (just_audio): DO NOT steal MediaSession focus from just_audio_background!
-        if (p == null) {
-            cancelNativeNotification()
-            return
-        }
+        // Always keep ONE smooth native MediaStyle card visible in BOTH normal and 8D modes.
         val session = ensureMediaSession()
         val duration = overrideDurationMs ?: (if (p != null) {
             try { p.duration.toLong().coerceAtLeast(0L) } catch (_: Exception) { lastDurationMs }
@@ -695,7 +691,7 @@ class MainActivity : AudioServiceActivity() {
                 )
         }
 
-        // In 8D/Spatial nativePlayer mode, post a single smooth native MediaStyle card (VISIBILITY_PUBLIC)
+        // Single smooth native MediaStyle card (VISIBILITY_PUBLIC, 60fps draggable seek bar via MediaSession)
         progressHandler.removeCallbacks(progressRunnable)
         try {
             val mediaStyle = Notification.MediaStyle()
