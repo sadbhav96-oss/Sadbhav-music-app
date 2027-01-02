@@ -68,6 +68,11 @@ class MainActivity : AudioServiceActivity() {
     private var nativePlayer: MediaPlayer? = null
     private var spatialMode: String = "Off"
     private var fxEnabled: Boolean = true
+    private var savedBassStrength: Short = 0
+    private var savedVirtStrength: Short = 0
+    private var savedReverbPreset: Short = 0
+    private var savedLoudGainMb: Int = 0
+    private val savedBandLevels = HashMap<Short, Short>()
     private var panPhase: Double = 0.0
     private val panHandler = Handler(Looper.getMainLooper())
     private var fxChannel: MethodChannel? = null
@@ -885,28 +890,33 @@ class MainActivity : AudioServiceActivity() {
                     }
                     "setBass" -> {
                         val strength = (call.argument<Int>("strength") ?: 0).coerceIn(0, 1000)
-                        bass?.setStrength(strength.toShort())
+                        savedBassStrength = strength.toShort()
+                        try { bass?.setStrength(savedBassStrength) } catch (_: Exception) {}
                         result.success(true)
                     }
                     "setVirtualizer" -> {
                         val strength = (call.argument<Int>("strength") ?: 0).coerceIn(0, 1000)
-                        virt?.setStrength(strength.toShort())
+                        savedVirtStrength = strength.toShort()
+                        try { virt?.setStrength(savedVirtStrength) } catch (_: Exception) {}
                         result.success(true)
                     }
                     "setReverb" -> {
                         val preset = (call.argument<Int>("preset") ?: 0).coerceIn(0, 6)
-                        reverb?.preset = preset.toShort()
+                        savedReverbPreset = preset.toShort()
+                        try { reverb?.preset = savedReverbPreset } catch (_: Exception) {}
                         result.success(true)
                     }
                     "setLoudness" -> {
                         val gainMb = (call.argument<Int>("gainMb") ?: 0).coerceIn(0, 1200)
-                        loud?.setTargetGain(gainMb)
+                        savedLoudGainMb = gainMb
+                        try { loud?.setTargetGain(savedLoudGainMb) } catch (_: Exception) {}
                         result.success(true)
                     }
                     "setBandLevel" -> {
                         val band = (call.argument<Int>("band") ?: 0).toShort()
                         val level = (call.argument<Int>("level") ?: 0).toShort()
-                        eq?.setBandLevel(band, level)
+                        savedBandLevels[band] = level
+                        try { eq?.setBandLevel(band, level) } catch (_: Exception) {}
                         result.success(true)
                     }
                     else -> result.notImplemented()
@@ -1016,6 +1026,14 @@ class MainActivity : AudioServiceActivity() {
         try {
             loud = LoudnessEnhancer(sessionId).apply { enabled = fxEnabled }
         } catch (_: Exception) {}
+        // Re-apply saved slider values immediately when switching songs or 8D mode
+        try { if (savedBassStrength > 0) bass?.setStrength(savedBassStrength) } catch (_: Exception) {}
+        try { if (savedVirtStrength > 0) virt?.setStrength(savedVirtStrength) } catch (_: Exception) {}
+        try { if (savedReverbPreset > 0) reverb?.preset = savedReverbPreset } catch (_: Exception) {}
+        try { if (savedLoudGainMb > 0) loud?.setTargetGain(savedLoudGainMb) } catch (_: Exception) {}
+        for ((band, level) in savedBandLevels) {
+            try { eq?.setBandLevel(band, level) } catch (_: Exception) {}
+        }
     }
 
     private fun getBandInfo(): HashMap<String, Any> {
